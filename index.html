@@ -169,6 +169,22 @@ table.mr-t tr.tot td{font-weight:700;border-top:1px solid #d9d5cc}
 .mr-sign{display:flex;gap:24px}
 .mr-sign div{text-align:center;width:140px}
 .mr-sign .ln{border-bottom:1px dotted #8a857c;height:24px;margin-bottom:3px}
+/* ===== Executive Marketing & Operations Command Center ===== */
+.sim-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+@media(max-width:860px){.sim-grid{grid-template-columns:1fr}}
+.sim-box{border:1px solid var(--border);border-radius:12px;padding:16px 18px;background:#fcfbf9}
+.sim-box h3{margin:0 0 6px;font-size:15.5px;font-weight:700}
+.sim-row{margin:11px 0}
+.sim-row label{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;margin-bottom:4px}
+.sim-row input[type=range]{width:100%;accent-color:var(--blue);cursor:pointer}
+.sim-res{background:linear-gradient(135deg,#1f2d3d,#2c435c);color:#fff;border-radius:10px;padding:14px 16px;margin-top:12px}
+.sim-res .big-num{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.pill-badge{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px}
+.pb-good{background:#e8f6ed;color:#1e7742}
+.pb-warn{background:#fdf2e3;color:#a8650f}
+.pb-crit{background:#fdeaea;color:#b32424}
+.pb-info{background:#e9f0fb;color:#24549e}
+.sec-sub{font-size:15px;font-weight:700;margin:18px 0 8px;color:#1f2d3d}
 @media print{
   @page{size:A4 portrait;margin:10mm}
   body.print-mr{background:#fff}
@@ -210,8 +226,10 @@ table.mr-t tr.tot td{font-weight:700;border-top:1px solid #d9d5cc}
 
   <div class="tabs" id="tabs">
     <button class="tab on" data-p="overview">ภาพรวม</button>
-    <button class="tab" data-p="goals">🎯 เป้า &amp; เปรียบเทียบ</button>
+    <button class="tab" data-p="strategy">🚀 การตลาด &amp; กลยุทธ์</button>
+    <button class="tab" data-p="opsexec">🏢 บริหาร &amp; พยากรณ์</button>
     <button class="tab" data-p="insight">💡 สิ่งที่ต้องลงมือ</button>
+    <button class="tab" data-p="goals">🎯 เป้า &amp; เปรียบเทียบ</button>
     <button class="tab" data-p="monthly">🖨️ รายงานประจำเดือน</button>
     <button class="tab" data-p="menu">เมนู &amp; กำไร</button>
     <button class="tab" data-p="kitchen">ครัว</button>
@@ -221,10 +239,20 @@ table.mr-t tr.tot td{font-weight:700;border-top:1px solid #d9d5cc}
     <button class="tab" data-p="pos">🧾 แคชเชียร์ (ยอดขายจริง)</button>
     <button class="tab" data-p="recon">🔍 กระทบยอด</button>
     <button class="tab" data-p="cost">ตั้งต้นทุน</button>
-    <button class="tab" data-p="playbook">📈 แผนการตลาด</button>
+    <button class="tab" data-p="playbook">📘 คู่มือการตลาด</button>
     <button class="tab" data-p="voids">🚫 บิลที่ยกเลิก</button>
     <button class="tab" data-p="market">🛒 วัตถุดิบ (เดินตลาด)</button>
     <button class="tab" data-p="guide">คู่มือใช้งาน</button>
+  </div>
+
+  <!-- 🚀 การตลาด & กลยุทธ์ (CMO Command Center) -->
+  <div class="panel hidden" id="p-strategy">
+    <div id="stratBody"></div>
+  </div>
+
+  <!-- 🏢 บริหาร & พยากรณ์ (COO Command Center) -->
+  <div class="panel hidden" id="p-opsexec">
+    <div id="opsExecBody"></div>
   </div>
 
   <div id="dataNote"></div>
@@ -734,6 +762,9 @@ let PRICES = {};     // ราคาขาย
 let COSTS = {};      // ต้นทุนต่อจาน
 let CHEFS = {};      // chefConfig
 let MENUS = [];      // รายชื่อเมนูทั้งหมดจาก menuConfig
+let MENU_IMGS = {};  // รูปภาพเมนูหน้าลูกค้า (menuImages)
+let MENU_RECS = {};  // เมนูแนะนำหน้าลูกค้า (customerRecommendedItems)
+let MENU_HIDDEN = {};// เมนูที่ซ่อนจากหน้าลูกค้า (customerHiddenItems)
 let CFG = { gp: 30 };
 let RANGE = { from: null, to: null };
 let BILLS = [];
@@ -782,6 +813,34 @@ function priceOf(item) {
   if (PRICES[item] != null) return Number(PRICES[item]) || 0;
   const k = fbSafe(item);
   return Number(PRICES[k] || 0) || 0;
+}
+function orderUnitPrice(r) {
+  if (r && Number(r.unitPrice) > 0) return Number(r.unitPrice);
+  const base = priceOf(r && r.item ? r.item : '');
+  if (!base) return 0;
+  let extra = 0;
+  const cmt = String((r && r.comment) || '');
+  const matches = cmt.match(/\(\+฿?(\d+)\)/g);
+  if (matches) {
+    matches.forEach(m => {
+      const n = Number(m.replace(/[^\d]/g, ''));
+      if (isFinite(n)) extra += n;
+    });
+  }
+  return base + extra;
+}
+function hasCustImg(item) {
+  const k = fbSafe(item);
+  const o = MENU_IMGS[item] || MENU_IMGS[k];
+  return !!(o && o.url && String(o.url).trim());
+}
+function isCustRec(item) {
+  const k = fbSafe(item);
+  return !!(MENU_RECS[item] || MENU_RECS[k]);
+}
+function isCustHidden(item) {
+  const k = fbSafe(item);
+  return !!(MENU_HIDDEN[item] || MENU_HIDDEN[k]);
 }
 function costOf(item) {
   if (COSTS[item] != null) return Number(COSTS[item]) || 0;
@@ -860,14 +919,17 @@ async function loadAll() {
   try {
     const fromStr = isoLocal(RANGE.from) + 'T00:00:00';
     const toStr = isoLocal(RANGE.to) + 'T23:59:59.999';
-    const [coSnap, dsSnap, prSnap, csSnap, chSnap, mcSnap, cfSnap] = await Promise.all([
+    const [coSnap, dsSnap, prSnap, csSnap, chSnap, mcSnap, cfSnap, imgSnap, recSnap, hidSnap] = await Promise.all([
       db.ref(BASE_PATH + 'completedOrders').orderByChild('timestamp').startAt(fromStr).endAt(toStr).once('value'),
       db.ref(BASE_PATH + 'dailySnapshots').once('value'),
       db.ref(BASE_PATH + 'menuPrices').once('value'),
       db.ref(BASE_PATH + 'menuCost').once('value'),
       db.ref(BASE_PATH + 'chefConfig').once('value'),
       db.ref(BASE_PATH + 'menuConfig').once('value'),
-      db.ref(BASE_PATH + 'reportConfig').once('value')
+      db.ref(BASE_PATH + 'reportConfig').once('value'),
+      db.ref(BASE_PATH + 'menuImages').once('value').catch(() => ({ val: () => ({}) })),
+      db.ref(BASE_PATH + 'customerRecommendedItems').once('value').catch(() => ({ val: () => ({}) })),
+      db.ref(BASE_PATH + 'customerHiddenItems').once('value').catch(() => ({ val: () => ({}) }))
     ]);
 
     RAW = [];
@@ -879,9 +941,11 @@ async function loadAll() {
       const done = parseTs(o.completedAt);
       let prep = null;
       if (done) { const m = (done - ts) / 60000; if (m >= 0 && m <= 240) prep = m; }
+      const src = (o.source === 'customer' || String(o.staff || '').indexOf('(รับQR)') >= 0) ? 'customer' : 'staff';
       RAW.push({
         item: String(o.item), qty: Number(o.quantity) || 1, comment: String(o.comment || ''),
-        table: String(o.table || ''), staff: String(o.staff || ''), ts, prep
+        table: String(o.table || ''), staff: String(o.staff || ''), ts, prep,
+        source: src, unitPrice: Number(o.unitPrice) || 0
       });
     });
 
@@ -912,6 +976,9 @@ async function loadAll() {
     });
     const cf = cfSnap.val() || {};
     CFG = { gp: cf.gp != null ? Number(cf.gp) : 30 };
+    MENU_IMGS = (imgSnap && typeof imgSnap.val === 'function' ? imgSnap.val() : null) || {};
+    MENU_RECS = (recSnap && typeof recSnap.val === 'function' ? recSnap.val() : null) || {};
+    MENU_HIDDEN = (hidSnap && typeof hidSnap.val === 'function' ? hidSnap.val() : null) || {};
 
     await loadFinance();
     await loadGuests();
@@ -945,14 +1012,15 @@ function buildBills() {
     let cur = null;
     list.forEach(r => {
       if (!cur || (r.ts - cur.end) / 60000 > 90) {
-        cur = { table: t, channel: channelOf(t), staff: r.staff, start: r.ts, end: r.ts, items: [], qty: 0, rev: 0, cost: 0 };
+        cur = { table: t, channel: channelOf(t), staff: r.staff, start: r.ts, end: r.ts, items: [], qty: 0, rev: 0, cost: 0, hasQr: false, qrQty: 0 };
         BILLS.push(cur);
       }
       cur.end = r.ts;
       cur.items.push(r.item);
       cur.qty += r.qty;
-      cur.rev += priceOf(r.item) * r.qty;
+      cur.rev += orderUnitPrice(r) * r.qty;
       cur.cost += costOf(r.item) * r.qty;
+      if (r.source === 'customer') { cur.hasQr = true; cur.qrQty += r.qty; }
       if (!cur.staff && r.staff) cur.staff = r.staff;
     });
   });
@@ -970,7 +1038,7 @@ function dailySeries() {
   }
   RAW.forEach(r => {
     const d = isoLocal(r.ts); if (!map[d]) map[d] = { rev: 0, qty: 0, bills: 0, snapOnly: false };
-    map[d].rev += priceOf(r.item) * r.qty; map[d].qty += r.qty;
+    map[d].rev += orderUnitPrice(r) * r.qty; map[d].qty += r.qty;
   });
   BILLS.forEach(b => { const d = isoLocal(b.start); if (map[d]) map[d].bills++; });
   Object.keys(SNAPS).forEach(d => {
@@ -990,7 +1058,7 @@ function menuAgg() {
     const a = m[item] = m[item] || { qty: 0, rev: 0, cost: 0 };
     a.qty += qty; a.rev += rev; a.cost += cost;
   };
-  RAW.forEach(r => add(r.item, r.qty, priceOf(r.item) * r.qty, costOf(r.item) * r.qty));
+  RAW.forEach(r => add(r.item, r.qty, orderUnitPrice(r) * r.qty, costOf(r.item) * r.qty));
   const rawDates = new Set(RAW.map(r => isoLocal(r.ts)));
   Object.keys(SNAPS).forEach(d => {
     if (rawDates.has(d)) return;                // กันนับซ้ำกับข้อมูลรายจาน
@@ -1817,6 +1885,8 @@ function renderRecon() {
 function renderAll() {
   renderMeta(); renderKpis(); renderTrend(); renderHeat(); renderDow(); renderDaypart();
   renderMenu(); renderKitchen(); renderChannel(); renderBasket(); renderCost();
+  if (typeof renderStrategy === 'function') renderStrategy();
+  if (typeof renderOpsExec === 'function') renderOpsExec();
   renderInsights();
   renderFinance(); renderRecon(); renderPos();
 }
@@ -2087,6 +2157,9 @@ function renderInsights() {
     F.push({ sev: 'info', title: 'ช่วงข้อมูลสั้นเกินไปสำหรับการตัดสินใจ',
       ev: 'กำลังดูอยู่เพียง ' + days + ' วัน — ความผันผวนรายวัน (ฝน วันหยุด งานอีเวนต์) จะทำให้สรุปผิดได้ง่าย',
       act: 'เปลี่ยนช่วงเวลาด้านบนเป็น 30 หรือ 90 วัน ก่อนตัดสินใจเรื่องราคาหรือเมนู' });
+  }
+  if (typeof pushExecExtraInsights === 'function') {
+    try { pushExecExtraInsights(F); } catch (e) { console.warn('extraInsights', e); }
   }
 
   /* ---------- สรุปผู้บริหาร ---------- */
@@ -2637,7 +2710,8 @@ async function expSafe(out, id, title, fn) {
 /* เก็บข้อความ/ตารางที่แสดงบนหน้าจอของแต่ละแท็บ (รวมข้อความวิเคราะห์อัตโนมัติ) */
 function expScreenRows() {
   const panels = [
-    ['overview', 'ภาพรวม'], ['insight', 'สิ่งที่ต้องลงมือ'], ['goals', 'เป้า & เปรียบเทียบ (ไม่ขึ้นกับช่วงที่เลือก)'],
+    ['overview', 'ภาพรวม'], ['strategy', 'การตลาด & กลยุทธ์'], ['opsexec', 'บริหาร & พยากรณ์'],
+    ['insight', 'สิ่งที่ต้องลงมือ'], ['goals', 'เป้า & เปรียบเทียบ (ไม่ขึ้นกับช่วงที่เลือก)'],
     ['menu', 'เมนู & กำไร'], ['kitchen', 'ครัว'], ['channel', 'ช่องทาง & โต๊ะ'], ['basket', 'ตะกร้า & คำขอพิเศษ'],
     ['finance', 'การเงิน (P&L)'], ['pos', 'แคชเชียร์ (ยอดขายจริง)'], ['recon', 'กระทบยอด']
   ];
@@ -2942,38 +3016,70 @@ function buildDemo() {
   ];
   PRICES = {}; COSTS = {}; MENUS = menu.map(m => m[0]);
   menu.forEach(m => { PRICES[m[0]] = m[1]; COSTS[fbSafe(m[0])] = m[2]; });
+  MENU_IMGS = {}; MENU_RECS = {}; MENU_HIDDEN = {};
+  menu.slice(0, 10).forEach(m => { MENU_IMGS[fbSafe(m[0])] = { url: 'images/demo.webp' }; });
+  ['ต้มยำกุ้ง', 'ปลาทอดน้ำปลา', 'ไก่ทอด'].forEach(n => { MENU_RECS[fbSafe(n)] = true; });
   CHEFS = { kik: ['ผัด', 'ข้าว'], jeab: ['ต้ม', 'ซุป', 'ยำ', 'ส้มตำ'], nan: ['ทอด', 'ไข่'], see: ['น้ำ', 'ชา'] };
   CFG = { gp: 30 };
   const tables = ['โต๊ะ 1', 'โต๊ะ 2', 'โต๊ะ 3', 'โต๊ะ 5', 'โต๊ะ 8', 'โต๊ะ 12', 'กลับบ้าน', 'แกรป', 'ไลน์แมน', 'ช็อปปี้'];
   const staff = ['กิ๊ก', 'เจี๊ยบ', 'นัท'];
-  const comments = ['', '', '', 'เผ็ดน้อย', 'เผ็ดมาก', 'ไม่ใส่ผัก', 'พิเศษ'];
+  const comments = ['', '', '', 'เผ็ดน้อย', 'เผ็ดมาก', 'ไม่ใส่ผัก', 'พิเศษ(+10)'];
   RAW = []; SNAPS = {};
+  POSD = { bills: [], loaded: true, error: '' };
+  FIN = { daily: {}, periodic: [], bench: null, catGroups: {}, loaded: true, error: '' };
   const days = Math.max(1, Math.round((RANGE.to - RANGE.from) / 86400000) + 1);
+  let billSeq = 1;
   for (let d = 0; d < days; d++) {
     const day = new Date(RANGE.from); day.setDate(day.getDate() + d); day.setHours(0, 0, 0, 0);
+    const ds = isoLocal(day);
     const dow = day.getDay();
     const weight = (dow === 5 || dow === 6) ? 1.5 : (dow === 2 ? 0.75 : 1);
     const bills = Math.round((8 + Math.random() * 6) * weight);
+    let dayRev = 0;
     for (let b = 0; b < bills; b++) {
       const peak = Math.random() < 0.45;
       const hour = peak ? 11 + Math.floor(Math.random() * 3) : 17 + Math.floor(Math.random() * 5);
       const start = new Date(day); start.setHours(hour, Math.floor(Math.random() * 60), 0, 0);
       const table = tables[Math.floor(Math.random() * tables.length)];
       const who = staff[Math.floor(Math.random() * staff.length)];
-      const n = 1 + Math.floor(Math.random() * 5);
+      const isDine = posIsDine(table);
+      const useQr = isDine && Math.random() < 0.55;
+      const n = 1 + Math.floor(Math.random() * (useQr ? 5 : 4));
       const chosen = [];
       for (let i = 0; i < n; i++) chosen.push(menu[Math.floor(Math.random() * menu.length)][0]);
       if (chosen.indexOf('ข้าวผัดหมู') >= 0 && Math.random() < 0.7) chosen.push('ข้าวเปล่า');
       if (chosen.indexOf('ส้มตำไทย') >= 0 && Math.random() < 0.65) chosen.push('ไก่ทอด');
+      let billTot = 0;
+      const bItems = [];
       chosen.forEach((item, i) => {
         const ts = new Date(start.getTime() + i * 60000);
         const base = 10 + Math.random() * 10 + (hour >= 18 && hour <= 19 ? 8 : 0);
+        const cmt = comments[Math.floor(Math.random() * comments.length)];
+        const up = PRICES[item] + (cmt.indexOf('(+10)') >= 0 ? 10 : 0);
+        billTot += up;
+        bItems.push({ name: item, qty: 1, price: up });
         RAW.push({
-          item, qty: 1, comment: comments[Math.floor(Math.random() * comments.length)],
-          table, staff: who, ts, prep: Math.round(base * 10) / 10
+          item, qty: 1, comment: cmt,
+          table, staff: who, ts, prep: Math.round(base * 10) / 10,
+          source: useQr ? 'customer' : 'staff', unitPrice: up
         });
       });
+      if (isDine || table === 'กลับบ้าน') {
+        const dwell = isDine ? Math.round(28 + chosen.length * 6 + Math.random() * 25) : 12;
+        const closed = new Date(start.getTime() + dwell * 60000);
+        const guests = isDine ? Math.max(1, Math.min(8, Math.round(chosen.length * 0.75 + Math.random() * 2))) : 0;
+        dayRev += billTot;
+        POSD.bills.push({
+          date: ds, billNo: 'B' + (billSeq++), table, guests, qty: chosen.length,
+          total: billTot, discount: 0, dineTotal: isDine ? billTot : 0, awayTotal: isDine ? 0 : billTot,
+          method: Math.random() < 0.55 ? 'เงินโอน' : 'เงินสด', paySplit: null, staff: who,
+          minutes: dwell, openedAt: start, closedAt: closed, items: bItems, mergedFrom: '', segments: [], splitFromTable: ''
+        });
+      }
     }
+    const labor = 1800 + (dow === 5 || dow === 6 ? 600 : 0);
+    const mkt = Math.round(dayRev * 0.33);
+    FIN.daily[ds] = { netSales: dayRev, totalSales: dayRev, labor: labor, marketNet: mkt, purchasesTotal: 0, totalExpenses: labor + mkt + 300, profit: dayRev - (labor + mkt + 300), cashTotal: Math.round(dayRev * 0.45), transfer: Math.round(dayRev * 0.55), halfhalfTotal: 0 };
   }
 }
 
@@ -2987,6 +3093,8 @@ document.getElementById('tabs').addEventListener('click', e => {
   if (p === 'voids') ensureVoids();
   if (p === 'goals' && typeof renderGoals === 'function') renderGoals();
   if (p === 'monthly' && typeof ensureMonthly === 'function') ensureMonthly();
+  if (p === 'strategy' && typeof renderStrategy === 'function') renderStrategy();
+  if (p === 'opsexec' && typeof renderOpsExec === 'function') renderOpsExec();
 });
 document.getElementById('rangeSel').addEventListener('change', e => {
   const custom = e.target.value === 'custom';
@@ -3684,6 +3792,7 @@ async function loadGoalData() {
   }
   GD.busy = false;
   renderGoalMini(); renderGoals();
+  if (typeof renderOpsExec === 'function') renderOpsExec();
 }
 
 /* ---------- Pacing ของเดือน ---------- */
@@ -4332,6 +4441,774 @@ window.addEventListener('afterprint', () => {
   document.body.classList.remove('print-mr');
   const s = document.getElementById('mrSheet'); if (s) s.style.zoom = '';
 });
+
+/* ══════════════════════════════════════════════════════════════════════
+   [EXECUTIVE SUITE] การตลาดดิจิทัล · ห้องจำลองกำไร · บริหารโต๊ะ · เรดาร์รั่วไหล · พยากรณ์ 7 วัน
+   ══════════════════════════════════════════════════════════════════════ */
+function exNormTable(t) {
+  return String(t == null ? '' : t).replace(/^โต๊ะ\s*/i, '').trim().toLowerCase();
+}
+function exNonFoodItem(name) {
+  return /^(น้ำเปล่า|น้ำดื่ม|น้ำแข็ง|อัดลม|โค้ก|เป๊ปซี่|แฟนต้า|สไปรท์|ชาเย็น|ชามะนาว|ชาไทย|กาแฟ|โอเลี้ยง|เบียร์|สิงห์|ลีโอ|ช้าง|ไฮเนเก้น|เหล้า|โซดา|ข้าวจาน|ข้าวโถ|ข้าวเปล่า|ขนม$|ขนมหวาน|ไอศกรีม|เฉาก๊วย)/i.test(String(name || '').trim());
+}
+function exEstFoodCostRatio() {
+  const ft = finTotals();
+  if (ft.net > 0 && ft.foodCost > 0) {
+    const r = ft.foodCost / ft.net;
+    if (r >= 0.15 && r <= 0.75) return r;
+  }
+  const mAgg = menuAgg();
+  let revWithCost = 0, costSum = 0;
+  Object.keys(mAgg).forEach(k => {
+    const c = costOf(k);
+    if (c > 0 && mAgg[k].rev > 0) {
+      revWithCost += mAgg[k].rev;
+      costSum += mAgg[k].cost;
+    }
+  });
+  if (revWithCost > 0) {
+    const r = costSum / revWithCost;
+    if (r >= 0.12 && r <= 0.80) return r;
+  }
+  return 0.35; // ค่ามาตรฐานร้านอาหารไทย 35%
+}
+function exAnalyzeQrAndVisual() {
+  const qrOrders = RAW.filter(r => r.source === 'customer');
+  const dineRaw = RAW.filter(r => posIsDine(r.table));
+  const qrPlates = qrOrders.reduce((s, r) => s + r.qty, 0);
+  const dinePlates = dineRaw.reduce((s, r) => s + r.qty, 0);
+
+  const mainPosDine = posMainBills().filter(b => posIsDine(b.table));
+  let qrBills = [], staffBills = [], billSource = 'orders';
+  if (mainPosDine.length > 0) {
+    billSource = 'pos';
+    mainPosDine.forEach(b => {
+      const nt = exNormTable(b.table);
+      const oMs = b.openedAt ? b.openedAt.getTime() - 25 * 60000 : 0;
+      const cMs = b.closedAt ? b.closedAt.getTime() + 20 * 60000 : 0;
+      const matchedQr = qrOrders.some(r => {
+        if (exNormTable(r.table) !== nt) return false;
+        if (oMs && cMs) { const t = r.ts.getTime(); return t >= oMs && t <= cMs; }
+        return isoLocal(r.ts) === b.date;
+      });
+      const rec = { rev: Number(b.total) || 0, qty: Number(b.qty) || 0, guests: Number(b.guests) || 0 };
+      if (matchedQr) qrBills.push(rec); else staffBills.push(rec);
+    });
+  } else {
+    const dineOrdBills = BILLS.filter(b => posIsDine(b.table));
+    dineOrdBills.forEach(b => {
+      const rec = { rev: b.rev, qty: b.qty, guests: 0 };
+      if (b.hasQr) qrBills.push(rec); else staffBills.push(rec);
+    });
+  }
+
+  const avgOf = (arr, k) => arr.length ? arr.reduce((s, x) => s + x[k], 0) / arr.length : 0;
+  const qrAov = avgOf(qrBills, 'rev'), staffAov = avgOf(staffBills, 'rev');
+  const qrIpb = avgOf(qrBills, 'qty'), staffIpb = avgOf(staffBills, 'qty');
+
+  const mAgg = menuAgg();
+  const allMenus = Array.from(new Set(MENUS.concat(Object.keys(mAgg)))).filter(m => m && !isCustHidden(m));
+  const defFc = exEstFoodCostRatio();
+  const menuStats = allMenus.map(m => {
+    const a = mAgg[m] || { qty: 0, rev: 0, cost: 0 };
+    const unitP = a.qty > 0 ? a.rev / a.qty : priceOf(m);
+    const rawC = costOf(m);
+    const unitC = rawC > 0 ? rawC : (unitP * defFc);
+    const unitMargin = Math.max(0, unitP - unitC);
+    const totProfit = a.qty * unitMargin;
+    return {
+      name: m, qty: a.qty, rev: a.rev, unitP, unitC, hasExactCost: rawC > 0,
+      unitMargin, totProfit, hasImg: hasCustImg(m), isRec: isCustRec(m)
+    };
+  });
+
+  const withImg = menuStats.filter(x => x.hasImg);
+  const noImg = menuStats.filter(x => !x.hasImg);
+  const avgImgRev = withImg.length ? withImg.reduce((s, x) => s + x.rev, 0) / withImg.length : 0;
+  const avgNoImgRev = noImg.length ? noImg.reduce((s, x) => s + x.rev, 0) / noImg.length : 0;
+  const avgImgQty = withImg.length ? withImg.reduce((s, x) => s + x.qty, 0) / withImg.length : 0;
+  const avgNoImgQty = noImg.length ? noImg.reduce((s, x) => s + x.qty, 0) / noImg.length : 0;
+
+  const activeSold = menuStats.filter(x => x.qty > 0);
+  const medQty = activeSold.length ? quantile(activeSold.map(x => x.qty), 0.5) : 1;
+  const medMargin = activeSold.length ? quantile(activeSold.map(x => x.unitMargin), 0.55) : 30;
+
+  const needPhoto = noImg.slice().sort((a, b) => (b.totProfit - a.totProfit) || (b.unitP - a.unitP)).slice(0, 8);
+  const hiddenGems = menuStats.filter(x => !x.isRec && x.unitP > 0 && x.unitMargin >= medMargin && x.qty <= Math.max(2, medQty))
+    .sort((a, b) => (b.unitMargin - a.unitMargin) || (b.qty - a.qty)).slice(0, 8);
+  const recPerf = menuStats.filter(x => x.isRec).sort((a, b) => b.rev - a.rev);
+
+  return {
+    qrPlates, dinePlates, qrSharePlates: dinePlates ? qrPlates / dinePlates * 100 : 0,
+    qrBills, staffBills, billSource, qrAov, staffAov, qrIpb, staffIpb,
+    withImg, noImg, avgImgRev, avgNoImgRev, avgImgQty, avgNoImgQty,
+    needPhoto, hiddenGems, recPerf, medQty, menuStats
+  };
+}
+
+function exAnalyzePartyAndAttach() {
+  const dineBills = posMainBills().filter(b => posIsDine(b.table));
+  const segDefs = [
+    { id: 's1', label: '👤 1–2 คน (มื้อด่วน / คู่)', min: 1, max: 2, tip: 'เน้นจานเดียวออกไว + เชียร์เครื่องดื่ม/ขนมตบท้าย' },
+    { id: 's2', label: '👨‍👩‍👧 3–4 คน (ครอบครัวเล็ก — กลุ่มหลัก)', min: 3, max: 4, tip: 'จัดเซ็ตกับข้าว 3 อย่าง + ปลาใหญ่/ต้มแซ่บคุ้มราคา' },
+    { id: 's3', label: '👨‍👩‍👧‍👦 5–6 คน (ครอบครัวใหญ่ / เพื่อน)', min: 5, max: 6, tip: 'ดันเมนูจานใหญ่ 150–260.- + ข้าวโถ + น้ำอัดลมขวดใหญ่' },
+    { id: 's4', label: '🎉 7+ คน (โต๊ะสังสรรค์ / จัดเลี้ยง)', min: 7, max: 999, tip: 'ดันกับแกล้ม ของทอด เบียร์/มิกเซอร์ และปลาช่อนซิกเนเจอร์' }
+  ];
+  const segs = segDefs.map(d => ({ def: d, bills: 0, guests: 0, rev: 0, qty: 0, mins: [] }));
+  let uncountedBills = 0;
+  dineBills.forEach(b => {
+    const g = Number(b.guests) || 0;
+    if (g <= 0) { uncountedBills++; return; }
+    const s = segs.find(x => g >= x.def.min && g <= x.def.max);
+    if (!s) return;
+    s.bills++; s.guests += g; s.rev += Number(b.total) || 0; s.qty += Number(b.qty) || 0;
+    const m = b.minutes > 0 ? b.minutes : ((b.openedAt && b.closedAt) ? (b.closedAt - b.openedAt) / 60000 : 0);
+    if (m >= 3 && m <= 360) s.mins.push(m);
+  });
+
+  // Attach Rate จากรายการในบิลแคชเชียร์ (ถ้าไม่มีบิลแคชเชียร์ ใช้รอบออเดอร์ BILLS แทน)
+  const usePosItems = dineBills.some(b => b.items && b.items.length > 0);
+  const srcBills = usePosItems ? posMainBills() : BILLS;
+  const totalB = srcBills.length || 1;
+  const cats = [
+    { key: 'premium', name: '🐟 เมนูพรีเมียม / จานใหญ่ (≥ 120.-)', avgAdd: 180,
+      match: (nm, pr) => pr >= 120 || /ปลาใหญ่|ปลาช่อน|ปลานึ่ง|แป๊ะซะ|แวะถัวะ|ไข่มดแดง|เห็ดเผาะ|ตำดำ|สามสหาย|ทะเล/.test(nm),
+      act: 'ขึ้นป้าย Popup หน้าแรก + ติดป้าย ★ เมนูเด็ด ให้โต๊ะ 3 คนขึ้นไปเห็นทันที' },
+    { key: 'softdrink', name: '🥤 น้ำอัดลม & เครื่องดื่มหวาน', avgAdd: 35,
+      match: (nm) => /อัดลม|โค้ก|เป๊ปซี่|ชาเย็น|ชาไทย|ชามะนาว|กาแฟ|น้ำหวาน/.test(nm),
+      act: 'จับคู่โปร “ส้มตำ/ของทอด + น้ำอัดลมใหญ่” หรือให้พนักงานถามรับน้ำอัดลมตั้งแต่เปิดโต๊ะ' },
+    { key: 'alcohol', name: '🍺 เบียร์ / เหล้า / โซดามิกเซอร์', avgAdd: 140,
+      match: (nm) => /เบียร์|สิงห์|ลีโอ|ช้าง|เหล้า|โซดา/.test(nm),
+      act: 'ดันคู่หมวดกับแกล้ม/ของทอด/ต้มแซ่บช่วงมื้อเย็น 17:00–21:00 น.' },
+    { key: 'dessert', name: '🍨 ขนมหวาน / ของทานตบท้าย', avgAdd: 20,
+      match: (nm) => /ขนม|ของหวาน|ไอศกรีม|เฉาก๊วย|ลอดช่อง/.test(nm),
+      act: 'วางขนมจุดที่มองเห็นชัดใกล้แคชเชียร์ หรือติดป้ายเล็กๆ บนโต๊ะ “ตบท้ายขนมหวาน 10.-”' },
+    { key: 'rice', name: '🍚 ข้าวสวย (ข้าวจาน / ข้าวโถ)', avgAdd: 30,
+      match: (nm) => /ข้าวจาน|ข้าวโถ|ข้าวเปล่า/.test(nm),
+      act: 'โต๊ะ 3–4 คนขึ้นไป เชียร์ “ข้าวโถ 40.-” แทนสั่งแยกจาน คุ้มลูกค้าและเสิร์ฟไวขึ้น' }
+  ];
+  const stats = salesStats();
+  const monthScale = 30 / Math.max(1, stats.activeDays || 1);
+  const attach = cats.map(c => {
+    let hit = 0, rev = 0;
+    srcBills.forEach(b => {
+      let found = false;
+      if (usePosItems) {
+        (b.items || []).forEach(it => {
+          if (!it) return;
+          const nm = String(it.name || ''), pr = Number(it.price) || 0, q = Number(it.qty) || 0;
+          if (q > 0 && c.match(nm, pr)) { found = true; rev += pr * q; }
+        });
+      } else {
+        (b.items || []).forEach(nm => {
+          const pr = priceOf(nm);
+          if (c.match(String(nm || ''), pr)) { found = true; rev += pr; }
+        });
+      }
+      if (found) hit++;
+    });
+    const rate = srcBills.length ? hit / totalB * 100 : 0;
+    const avgTicketAdd = hit > 0 ? (rev / hit) : c.avgAdd;
+    const upside10Pct = (srcBills.length * 0.10) * avgTicketAdd * monthScale;
+    return { name: c.name, hit, total: srcBills.length, rate, rev, upside10Pct, act: c.act };
+  });
+
+  return { segs, uncountedBills, totalSegBills: segs.reduce((s, x) => s + x.bills, 0), attach, usePosItems };
+}
+
+let EX_COMBO_PAIRS = [];
+function renderStrategy() {
+  const box = document.getElementById('stratBody');
+  if (!box) return;
+  const stats = salesStats();
+  const qv = exAnalyzeQrAndVisual();
+  const pa = exAnalyzePartyAndAttach();
+  const fcRatio = exEstFoodCostRatio();
+  const gpRatio = 1 - fcRatio;
+  const monthScale = 30 / Math.max(1, stats.activeDays || 1);
+  const monthRevBase = stats.rev * monthScale;
+  const monthBillsBase = stats.bills * monthScale;
+  const avgPlatePrice = stats.qty > 0 ? stats.rev / stats.qty : 65;
+
+  const h = [];
+
+  /* ── 1. Digital QR & Visual Menu ROI ── */
+  const qrBillTotal = qv.qrBills.length + qv.staffBills.length;
+  const qrBillPct = qrBillTotal ? qv.qrBills.length / qrBillTotal * 100 : 0;
+  const aovDiff = (qv.qrBills.length && qv.staffBills.length && qv.staffAov > 0)
+    ? ((qv.qrAov - qv.staffAov) / qv.staffAov * 100) : null;
+  const imgMult = (qv.avgNoImgRev > 0 && qv.avgImgRev > 0) ? (qv.avgImgRev / qv.avgNoImgRev) : null;
+
+  h.push('<div class="card"><h2>📱 1. การตลาดสมุดเมนูออนไลน์ (QR Self-Order &amp; พลังรูปภาพเมนู)</h2>' +
+    '<p class="hint">วัดผลจริงว่าลูกค้าสแกนสั่งเองช่วยดันยอดต่อบิลแค่ไหน และเมนูไหนควรใส่รูปหรือดันขึ้นป้าย ★ เมนูเด็ด</p>');
+  h.push('<div class="grid g4" style="margin-bottom:16px">' +
+    '<div class="kpi"><div class="l">สัดส่วนโต๊ะที่สั่งผ่าน QR</div><div class="v">' + pct(qrBillPct) + '</div><div class="d">' + qv.qrBills.length + ' จาก ' + qrBillTotal + ' บิลทานที่ร้าน · ' + qv.qrPlates + ' จาน</div></div>' +
+    '<div class="kpi"><div class="l">ยอดต่อบิล (โต๊ะสั่งผ่าน QR)</div><div class="v">' + (qv.qrBills.length ? baht(qv.qrAov) + ' ฿' : '–') + '</div><div class="d">' +
+      (aovDiff != null ? ('<span class="' + (aovDiff >= 0 ? 'up' : 'down') + '">' + (aovDiff >= 0 ? '▲ +' : '▼ ') + num1(aovDiff) + '%</span> เทียบพนักงานจด (' + baht(qv.staffAov) + ' ฿)') : 'รอข้อมูลเปรียบเทียบทั้ง 2 ฝั่ง') + '</div></div>' +
+    '<div class="kpi"><div class="l">จานเฉลี่ยต่อบิล (QR vs พนักงาน)</div><div class="v">' + (qv.qrBills.length ? num1(qv.qrIpb) : '–') + ' <span class="muted" style="font-size:15px">vs ' + (qv.staffBills.length ? num1(qv.staffIpb) : '–') + '</span></div><div class="d">จำนวนจานต่อโต๊ะ (' + (qv.billSource === 'pos' ? 'จากบิลแคชเชียร์จริง' : 'จากรอบออเดอร์') + ')</div></div>' +
+    '<div class="kpi"><div class="l">ความครบของรูปอาหารหน้าลูกค้า</div><div class="v">' + qv.withImg.length + ' / ' + (qv.withImg.length + qv.noImg.length) + '</div><div class="d">' +
+      (imgMult != null ? ('เมนูมีรูปทำยอดเฉลี่ย <b>' + num1(imgMult) + ' เท่า</b> ของเมนูไม่มีรูป') : ('เมนูมีรูปเฉลี่ย ' + baht(qv.avgImgRev) + ' ฿/เมนู')) + '</div></div>' +
+    '</div>');
+
+  h.push('<div class="grid g2">');
+  // ซ้าย: เมนูที่ควรถ่ายรูปเพิ่มด่วน
+  h.push('<div><div class="sec-sub">📸 ชี้เป้า: เมนูทำเงินที่ยังไม่มีรูป (ควรถ่ายรูปใส่ก่อน)</div>' +
+    tbl(['เมนู', 'ราคา', 'ขายแล้ว', 'กำไรประมาณ', 'คำแนะนำ'],
+      qv.needPhoto.map(x => [esc(x.name), baht(x.unitP) + ' ฿', x.qty + ' จาน', baht(x.totProfit) + ' ฿',
+        '<span class="pill-badge pb-warn">ถ่ายรูปลงหลังบ้าน</span>']),
+      { num: [1, 2, 3], empty: 'เยี่ยมมาก! เมนูที่ขายบนหน้าลูกค้ามีรูปครบหมดแล้ว' }) + '</div>');
+
+  // ขวา: เพชรซ่อนเร้น กำไรต่อจานสูงแต่คนไม่ค่อยเห็น -> ดันขึ้น ★ เมนูเด็ด
+  h.push('<div><div class="sec-sub">⭐ เพชรซ่อนเร้น: กำไรต่อจานสูง แต่คนสั่งยังน้อย (ควรติดป้าย ★ เมนูเด็ด)</div>' +
+    tbl(['เมนู', 'กำไร/จาน', 'ขายแล้ว', 'รูปภาพ', 'กลยุทธ์ดันยอด'],
+      qv.hiddenGems.map(x => [esc(x.name), '+' + baht(x.unitMargin) + ' ฿' + (x.hasExactCost ? '' : '*'), x.qty + ' จาน',
+        x.hasImg ? '<span class="pill-badge pb-good">มีรูป</span>' : '<span class="pill-badge pb-crit">ไม่มีรูป</span>',
+        '<span class="pill-badge pb-info">ดันขึ้น ★ เมนูเด็ด / Popup</span>']),
+      { num: [1, 2], empty: 'ยังไม่มีเมนูกำไรสูงที่ตกหล่นในช่วงนี้' }) + '</div>');
+  h.push('</div>');
+
+  if (qv.recPerf.length > 0) {
+    h.push('<div class="sec-sub">🏆 ผลงานของเมนูที่ติดป้าย "★ เมนูเด็ด" อยู่ในปัจจุบัน (' + qv.recPerf.length + ' เมนู)</div>' +
+      tbl(['เมนูที่ติดดาวอยู่', 'จานที่ขายได้', 'ยอดขายรวม', 'กำไรขั้นต้นประมาณ', 'สถานะป้ายแนะนำ'],
+        qv.recPerf.map(x => {
+          const strong = x.qty > qv.medQty;
+          return [esc(x.name), x.qty.toLocaleString('th-TH'), baht(x.rev) + ' ฿', baht(x.totProfit) + ' ฿',
+            strong ? '<span class="pill-badge pb-good">🔥 ขายดีสมเป็นตัวชูโรง</span>'
+                   : (x.qty === 0 ? '<span class="pill-badge pb-crit">🐢 ยังไม่ขยับ — น่าสลับเมนูอื่นขึ้นแทน</span>'
+                                  : '<span class="pill-badge pb-warn">👀 พอใช้ — ลองเปลี่ยนรูปให้ชวนหิวขึ้น</span>')];
+        }), { num: [1, 2, 3] }));
+  }
+  h.push('</div>');
+
+  /* ── 2. Party-Size Segmentation & Attach Rate ── */
+  h.push('<div class="card"><h2>👨‍👩‍👧‍👦 2. เจาะลึกกลุ่มลูกค้าตามขนาดโต๊ะ &amp; โอกาสขายพ่วง (Party-Size &amp; Attach Rate)</h2>' +
+    '<p class="hint">เข้าใจพฤติกรรมลูกค้าครอบครัววัย 40+ ของร้านว่ามากลุ่มละกี่คน จ่ายหัวละเท่าไหร่ และมีสินค้าพ่วงตัวไหนที่ยังดันยอดเพิ่มได้อีก</p>');
+
+  const totSegRev = pa.segs.reduce((s, x) => s + x.rev, 0) || 1;
+  const totSegB = pa.totalSegBills || 1;
+  h.push('<div class="sec-sub">ขนาดกลุ่มลูกค้าทานที่ร้าน (แยกตามจำนวนคนต่อโต๊ะ)</div>' +
+    tbl(['กลุ่มขนาดโต๊ะ', 'จำนวนบิล', 'สัดส่วนโต๊ะ', 'ยอดขายรวม', 'สัดส่วนเงิน', 'ยอด/บิล (AOV)', 'ยอด/หัว', 'นั่งเฉลี่ย', 'กลยุทธ์การตลาดที่เหมาะกับกลุ่มนี้'],
+      pa.segs.filter(s => s.bills > 0 || pa.totalSegBills === 0).map(s => [
+        s.def.label,
+        s.bills.toLocaleString('th-TH'),
+        pct(pa.totalSegBills ? s.bills / totSegB * 100 : 0),
+        baht(s.rev) + ' ฿',
+        pct(pa.totalSegBills ? s.rev / totSegRev * 100 : 0),
+        s.bills ? baht(s.rev / s.bills) + ' ฿' : '–',
+        s.guests ? baht(s.rev / s.guests) + ' ฿' : '–',
+        s.mins.length ? Math.round(s.mins.reduce((a, b) => a + b, 0) / s.mins.length) + ' นาที' : '–',
+        '<span style="font-size:12.5px;color:#33465e">' + esc(s.def.tip) + '</span>'
+      ]), { num: [1, 2, 3, 4, 5, 6, 7], empty: 'ยังไม่มีข้อมูลจำนวนคนในบิลช่วงนี้' }));
+  if (pa.uncountedBills > 0) {
+    h.push('<div class="note">หมายเหตุ: มีบิลทานที่ร้าน ' + pa.uncountedBills + ' ใบที่ไม่ได้ระบุจำนวนคน — หากระบุครบทุกโต๊ะ การวิเคราะห์ยอดต่อหัวจะยิ่งแม่นยำขึ้น</div>');
+  }
+
+  h.push('<div class="sec-sub">อัตราการสั่งพ่วงตัวทำกำไร (Attach Rate) &amp; เงินที่ซ่อนอยู่</div>' +
+    '<p class="hint" style="margin-bottom:10px">ตัวเลขช่อง “โอกาสเพิ่มต่อเดือน” คือรายได้ที่ร้านจะได้เพิ่มทันที ถ้าป้ายแนะนำหรือพนักงานชวนลูกค้าสั่งหมวดนั้นเพิ่มได้อีกเพียง <b>10% ของจำนวนบิล</b></p>' +
+    tbl(['หมวดสินค้าทำกำไร', 'บิลที่สั่งหมวดนี้', 'อัตราการสั่งพ่วง (Attach %)', 'ยอดขายปัจจุบัน', 'โอกาสได้เงินเพิ่ม/เดือน (+10% บิล)', 'วิธีดันยอดหน้าร้าน'],
+      pa.attach.map(a => [
+        a.name,
+        a.hit.toLocaleString('th-TH') + ' / ' + a.total.toLocaleString('th-TH'),
+        pct(a.rate),
+        baht(a.rev) + ' ฿',
+        '<b class="up">+' + baht(a.upside10Pct) + ' ฿/ด.</b>',
+        '<span style="font-size:12.5px">' + esc(a.act) + '</span>'
+      ]), { num: [1, 2, 3, 4] }));
+  h.push('</div>');
+
+  /* ── 3. Interactive What-If Profit & Promo Simulator ── */
+  // เตรียมคู่เมนูสำหรับ Combo Builder
+  const nBills = BILLS.length || 1;
+  const singleCnt = {}, pairCnt = {};
+  BILLS.forEach(b => {
+    const u = Array.from(new Set((b.items || []).filter(i => !exNonFoodItem(i) && priceOf(i) > 0)));
+    u.forEach(i => { singleCnt[i] = (singleCnt[i] || 0) + 1; });
+    for (let i = 0; i < u.length; i++) {
+      for (let j = i + 1; j < u.length; j++) {
+        const k = [u[i], u[j]].sort().join('||');
+        pairCnt[k] = (pairCnt[k] || 0) + 1;
+      }
+    }
+  });
+  EX_COMBO_PAIRS = Object.keys(pairCnt).map(k => {
+    const p = k.split('||'), a = p[0], b = p[1], c = pairCnt[k];
+    const paPrice = priceOf(a), pbPrice = priceOf(b);
+    const ca = costOf(a) > 0 ? costOf(a) : Math.round(paPrice * fcRatio);
+    const cb = costOf(b) > 0 ? costOf(b) : Math.round(pbPrice * fcRatio);
+    return { a, b, count: c, sumPrice: paPrice + pbPrice, sumCost: ca + cb };
+  }).filter(x => x.sumPrice > 0).sort((x, y) => y.count - x.count).slice(0, 12);
+
+  if (!EX_COMBO_PAIRS.length && qv.menuStats.length >= 2) {
+    const topM = qv.menuStats.filter(x => x.unitP > 0).sort((a, b) => b.rev - a.rev);
+    if (topM.length >= 2) {
+      EX_COMBO_PAIRS.push({
+        a: topM[0].name, b: topM[1].name, count: 0,
+        sumPrice: Math.round(topM[0].unitP + topM[1].unitP),
+        sumCost: Math.round(topM[0].unitC + topM[1].unitC)
+      });
+    }
+  }
+
+  h.push('<div class="card"><h2>🧪 3. ห้องจำลองกำไรผู้บริหาร (What-If Profit &amp; Promo Simulator)</h2>' +
+    '<p class="hint">ทดลองลากปุ่มปรับราคา ดันจานพ่วง จัดเซ็ตโปรโมชั่น หรือคำนวณโปรช่วงบ่ายจากฐานข้อมูลจริงของร้าน (เทียบฐานรายเดือน 30 วัน: ยอดขายประมาณ <b>' + baht(monthRevBase) + ' ฿/เดือน</b> · ต้นทุนวัตถุดิบเฉลี่ย <b>' + num1(fcRatio * 100) + '%</b>)</p>');
+
+  h.push('<div class="sim-grid">');
+  // กล่อง A: จำลองปรับกลยุทธ์กำไรรายเดือน
+  h.push('<div class="sim-box" id="simProfitBox" data-mrev="' + Math.round(monthRevBase) + '" data-mbills="' + Math.round(monthBillsBase) + '" data-fc="' + fcRatio.toFixed(4) + '" data-avgp="' + Math.round(avgPlatePrice) + '">' +
+    '<h3>📈 จำลองปั๊มกำไรสุทธิรายเดือน (4 คันโยกผู้บริหาร)</h3>' +
+    '<div class="sim-row"><label><span>1. ปรับราคาขายเฉลี่ย</span><b id="simPriceVal">+5%</b></label>' +
+      '<input type="range" id="simPriceIn" min="-5" max="15" step="1" value="5" oninput="updateExecSimulators()"></div>' +
+    '<div class="sim-row"><label><span>2. ผลกระทบจำนวนจานที่ลูกค้าสั่ง</span><b id="simVolVal">-2%</b></label>' +
+      '<input type="range" id="simVolIn" min="-15" max="15" step="1" value="-2" oninput="updateExecSimulators()"></div>' +
+    '<div class="sim-row"><label><span>3. เชียร์ขายพ่วงเพิ่มต่อบิล (ผ่านป้าย QR/พนักงาน)</span><b id="simUpsellVal">+0.2 จาน/บิล</b></label>' +
+      '<input type="range" id="simUpsellIn" min="0" max="1" step="0.1" value="0.2" oninput="updateExecSimulators()"></div>' +
+    '<div class="sim-row"><label><span>4. คุมต้นทุนวัตถุดิบ/ลดของเสียลง</span><b id="simCostCutVal">-1.0%</b></label>' +
+      '<input type="range" id="simCostCutIn" min="0" max="5" step="0.5" value="1" oninput="updateExecSimulators()"></div>' +
+    '<div class="sim-res" id="simProfitOut"></div>' +
+  '</div>');
+
+  // กล่อง B + C: จัดเซ็ตคู่เมนู & จุดคุ้มทุนโปรช่วงเวลาเงียบ
+  const comboOpts = EX_COMBO_PAIRS.length
+    ? EX_COMBO_PAIRS.map((c, idx) => '<option value="' + idx + '">' + esc(c.a + ' + ' + c.b) + ' (ปกติ ' + baht(c.sumPrice) + ' ฿' + (c.count ? ' · สั่งคู่กัน ' + c.count + ' ครั้ง' : '') + ')</option>').join('')
+    : '<option value="-1">ยังไม่มีข้อมูลคู่เมนูเพียงพอ</option>';
+
+  h.push('<div style="display:flex;flex-direction:column;gap:14px">' +
+    '<div class="sim-box">' +
+      '<h3>🍱 เครื่องตั้งราคาเซ็ตคู่เมนู (Smart Combo Pricer)</h3>' +
+      '<div class="sim-row"><label><span>เลือกคู่เมนูยอดฮิตจากข้อมูลจริง</span></label>' +
+        '<select id="simComboSel" style="width:100%" onchange="updateExecSimulators()">' + comboOpts + '</select></div>' +
+      '<div class="sim-row"><label><span>ส่วนลดโปรจัดเซ็ตที่ให้ลูกค้า</span><b id="simComboDiscVal">ลด 15 ฿</b></label>' +
+        '<input type="range" id="simComboDiscIn" min="0" max="60" step="5" value="15" oninput="updateExecSimulators()"></div>' +
+      '<div id="simComboOut" style="font-size:13px;line-height:1.65;background:#fff;border:1px solid var(--border);border-radius:10px;padding:11px 13px"></div>' +
+    '</div>' +
+    '<div class="sim-box" id="simHappyBox" data-gp="' + gpRatio.toFixed(4) + '">' +
+      '<h3>☀️ จุดคุ้มทุนโปรช่วงบ่าย / วันเงียบ (Happy Hour Calculator)</h3>' +
+      '<div class="sim-row"><label><span>ถ้าจัดโปรลดราคาช่วงเวลาเงียบ</span><b id="simHhDiscVal">15%</b></label>' +
+        '<input type="range" id="simHhDiscIn" min="5" max="30" step="5" value="15" oninput="updateExecSimulators()"></div>' +
+      '<div id="simHhOut" style="font-size:13px;line-height:1.65;background:#fff;border:1px solid var(--border);border-radius:10px;padding:11px 13px"></div>' +
+    '</div>' +
+  '</div>');
+
+  h.push('</div></div>');
+
+  box.innerHTML = h.join('');
+  updateExecSimulators();
+}
+
+function updateExecSimulators() {
+  // 1) Profit Simulator
+  const pBox = document.getElementById('simProfitBox');
+  if (pBox) {
+    const baseRev = Number(pBox.getAttribute('data-mrev')) || 0;
+    const baseBills = Number(pBox.getAttribute('data-mbills')) || 0;
+    const fc = Number(pBox.getAttribute('data-fc')) || 0.35;
+    const avgP = Number(pBox.getAttribute('data-avgp')) || 65;
+
+    const pPct = Number(document.getElementById('simPriceIn').value) || 0;
+    const vPct = Number(document.getElementById('simVolIn').value) || 0;
+    const upPlates = Number(document.getElementById('simUpsellIn').value) || 0;
+    const cCut = Number(document.getElementById('simCostCutIn').value) || 0;
+
+    document.getElementById('simPriceVal').textContent = (pPct >= 0 ? '+' : '') + pPct + '%';
+    document.getElementById('simVolVal').textContent = (vPct >= 0 ? '+' : '') + vPct + '%';
+    document.getElementById('simUpsellVal').textContent = '+' + upPlates.toFixed(1) + ' จาน/บิล';
+    document.getElementById('simCostCutVal').textContent = cCut > 0 ? ('−' + cCut.toFixed(1) + '%') : '0%';
+
+    const baseGross = baseRev * (1 - fc);
+    const newCoreRev = baseRev * (1 + pPct / 100) * (1 + vPct / 100);
+    const newCoreCost = baseRev * (1 + vPct / 100) * Math.max(0.05, fc - cCut / 100);
+    const upsellRev = baseBills * upPlates * avgP * (1 + pPct / 100);
+    const upsellCost = baseBills * upPlates * avgP * Math.max(0.05, fc - cCut / 100);
+
+    const newRev = newCoreRev + upsellRev;
+    const newGross = (newCoreRev - newCoreCost) + (upsellRev - upsellCost);
+    const diffGross = newGross - baseGross;
+
+    document.getElementById('simProfitOut').innerHTML =
+      '<div style="font-size:12.5px;opacity:.88">ผลลัพธ์กำไรสุทธิส่วนเพิ่มต่อเดือน (หลังหักต้นทุนวัตถุดิบแล้ว)</div>' +
+      '<div class="big-num" style="color:' + (diffGross >= 0 ? '#7ef2ab' : '#ff9a9a') + ';margin:3px 0">' +
+        (diffGross >= 0 ? '+' : '−') + baht(Math.abs(diffGross)) + ' ฿ / เดือน</div>' +
+      '<div style="font-size:12.5px;opacity:.92">เท่ากับ <b>' + (diffGross >= 0 ? '+' : '−') + baht(Math.abs(diffGross * 12)) + ' ฿ / ปี</b> · ยอดขายใหม่ ' + baht(newRev) + ' ฿/ด.</div>';
+  }
+
+  // 2) Combo Simulator
+  const cSel = document.getElementById('simComboSel');
+  const cOut = document.getElementById('simComboOut');
+  if (cSel && cOut) {
+    const idx = Number(cSel.value);
+    const disc = Number(document.getElementById('simComboDiscIn').value) || 0;
+    document.getElementById('simComboDiscVal').textContent = 'ลด ' + disc + ' ฿';
+    const pair = EX_COMBO_PAIRS[idx];
+    if (!pair) {
+      cOut.innerHTML = '<span class="muted">เลือกช่วงเวลาที่มีข้อมูลออเดอร์มากขึ้นเพื่อให้ระบบจับคู่เมนูอัตโนมัติ</span>';
+    } else {
+      const setPrice = Math.max(0, pair.sumPrice - disc);
+      const oldProfit = pair.sumPrice - pair.sumCost;
+      const newProfit = setPrice - pair.sumCost;
+      const marginPct = setPrice > 0 ? (newProfit / setPrice * 100) : 0;
+      const safeMaxDisc = Math.max(0, Math.floor((pair.sumPrice - pair.sumCost * 1.65) / 5) * 5);
+      let badge = '<span class="pill-badge pb-good">✅ กำไรดีมาก จัดโปรขึ้น Popup ได้เลย</span>';
+      if (newProfit <= 0) badge = '<span class="pill-badge pb-crit">❌ ขาดทุน! ห้ามลดราคานี้</span>';
+      else if (marginPct < 45) badge = '<span class="pill-badge pb-warn">⚠️ กำไรบางเกินไป ไม่ควรลดเกิน ' + baht(safeMaxDisc) + ' ฿</span>';
+      cOut.innerHTML =
+        'ราคาปกติรวม <b>' + baht(pair.sumPrice) + ' ฿</b> ➜ ราคาเซ็ตโปรโมชั่น <b>' + baht(setPrice) + ' ฿</b> (ต้นทุนรวม ~' + baht(pair.sumCost) + ' ฿)<br>' +
+        'กำไรเข้ากระเป๋าต่อเซ็ต: <b>' + baht(newProfit) + ' ฿</b> (' + num1(marginPct) + '%) · เพดานลดสูงสุดที่ปลอดภัย: <b>ไม่เกิน ' + baht(safeMaxDisc) + ' ฿</b><br>' +
+        '<div style="margin-top:5px">' + badge + '</div>';
+    }
+  }
+
+  // 3) Happy Hour Breakeven
+  const hhBox = document.getElementById('simHappyBox');
+  const hhOut = document.getElementById('simHhOut');
+  if (hhBox && hhOut) {
+    const gp = Number(hhBox.getAttribute('data-gp')) || 0.65;
+    const dPct = Number(document.getElementById('simHhDiscIn').value) || 15;
+    document.getElementById('simHhDiscVal').textContent = 'ลด ' + dPct + '%';
+    const dFrac = dPct / 100;
+    if (dFrac >= gp - 0.03) {
+      hhOut.innerHTML = '<span class="pill-badge pb-crit">❌ ส่วนลดสูงเกินกำไรขั้นต้น (' + num1(gp * 100) + '%) ยิ่งขายยิ่งเข้าเนื้อ!</span>';
+    } else {
+      const reqLiftPct = (dFrac / (gp - dFrac)) * 100;
+      const exBase = 10;
+      const exNeed = Math.ceil(exBase * (1 + reqLiftPct / 100));
+      hhOut.innerHTML =
+        'หากจัดโปรลด <b>' + dPct + '%</b> ช่วงบ่าย/วันเงียบ ร้านต้องได้จำนวนบิลช่วงนั้นเพิ่มขึ้นอย่างน้อย <b class="up">+' + num1(reqLiftPct) + '%</b> จึงจะเท่าทุนส่วนลด<br>' +
+        '<span class="muted">ตัวอย่าง: ถ้าปกติช่วงบ่ายมี 10 โต๊ะ พอจัดโปรต้องได้ <b>' + exNeed + ' โต๊ะขึ้นไป</b> (เพิ่มอีก +' + (exNeed - exBase) + ' โต๊ะ) โต๊ะที่เกินจากนี้คือกำไรสุทธิล้วนๆ</span>';
+    }
+  }
+};
+
+/* ═════════ TAB 2: 🏢 บริหาร · รอบหมุนโต๊ะ · เรดาร์รั่วไหล · พยากรณ์ 7 วัน ═════════ */
+function renderOpsExec() {
+  const box = document.getElementById('opsExecBody');
+  if (!box) return;
+  const stats = salesStats();
+  const h = [];
+
+  /* ── หมวด 1: Table Turnover, Dwell Time & RevPASH ── */
+  const dineBills = posMainBills().filter(b => posIsDine(b.table));
+  const dwellAll = [], lunchDwell = [], aftDwell = [], dinDwell = [];
+  const tblMap = {};
+  let minOpenH = 24, maxCloseH = 0;
+
+  dineBills.forEach(b => {
+    const m = b.minutes > 0 ? b.minutes : ((b.openedAt && b.closedAt) ? (b.closedAt - b.openedAt) / 60000 : 0);
+    const tName = String(b.table || '–');
+    const rec = tblMap[tName] = tblMap[tName] || { table: tName, bills: 0, rev: 0, guests: 0, mins: [] };
+    rec.bills++; rec.rev += Number(b.total) || 0; rec.guests += Number(b.guests) || 0;
+    if (b.openedAt) minOpenH = Math.min(minOpenH, b.openedAt.getHours());
+    if (b.closedAt) maxCloseH = Math.max(maxCloseH, b.closedAt.getHours() + 1);
+    if (m >= 3 && m <= 360) {
+      dwellAll.push(m);
+      rec.mins.push(m);
+      const hr = (b.openedAt || b.closedAt || new Date()).getHours();
+      if (hr < 14) lunchDwell.push(m);
+      else if (hr < 17) aftDwell.push(m);
+      else dinDwell.push(m);
+    }
+  });
+
+  const activeDays = Math.max(1, stats.activeDays || 1);
+  const uniqueTables = Math.max(1, Object.keys(tblMap).length);
+  const openHours = (maxCloseH > minOpenH) ? Math.max(6, Math.min(16, maxCloseH - minOpenH)) : 10;
+  const dineRevTotal = dineBills.reduce((s, b) => s + (Number(b.total) || 0), 0);
+  const avgDwell = dwellAll.length ? dwellAll.reduce((a, b) => a + b, 0) / dwellAll.length : 0;
+  const p90Dwell = dwellAll.length ? quantile(dwellAll, 0.9) : 0;
+  const turnsPerDay = dineBills.length / (uniqueTables * activeDays);
+  const revPash = dineRevTotal / (uniqueTables * openHours * activeDays);
+  const bahtPerTableMin = (dwellAll.length && avgDwell > 0) ? ((dineRevTotal / dineBills.length) / avgDwell) : 0;
+
+  const preps = RAW.filter(r => r.prep != null).map(r => r.prep);
+  const avgPrep = preps.length ? preps.reduce((a, b) => a + b, 0) / preps.length : 0;
+  const eatAndPayMins = Math.max(0, avgDwell - avgPrep);
+
+  h.push('<div class="card"><h2>🪑 1. บริหารรอบหมุนโต๊ะ · เวลานั่งทาน &amp; รายได้ต่อชั่วโมงโต๊ะ (Table Turnover &amp; RevPASH)</h2>' +
+    '<p class="hint">ตัวชี้วัดมาตรฐานเชนร้านอาหาร คำนวณจากเวลาเปิด–ปิดบิลจริงของแคชเชียร์ (' + uniqueTables + ' โต๊ะที่มีการใช้งาน · เปิดขายเฉลี่ย ~' + openHours + ' ชม./วัน)</p>');
+
+  h.push('<div class="grid g4" style="margin-bottom:16px">' +
+    '<div class="kpi"><div class="l">เวลานั่งเฉลี่ยต่อโต๊ะ (Dwell Time)</div><div class="v">' + (avgDwell ? Math.round(avgDwell) + ' นาที' : '–') + '</div><div class="d">' +
+      (p90Dwell ? '10% ที่นั่งนานสุดเกิน ' + Math.round(p90Dwell) + ' นาที' : 'รอข้อมูลเวลาเปิด–ปิดบิล') + '</div></div>' +
+    '<div class="kpi"><div class="l">รอบหมุนโต๊ะเฉลี่ยต่อวัน</div><div class="v">' + (dineBills.length ? num1(turnsPerDay) + ' รอบ' : '–') + '</div><div class="d">จำนวนรอบลูกค้าต่อ 1 โต๊ะต่อวัน</div></div>' +
+    '<div class="kpi"><div class="l">RevPASH (รายได้/โต๊ะ/ชั่วโมง)</div><div class="v">' + (dineBills.length ? baht(revPash) + ' ฿' : '–') + '</div><div class="d">ทุก 1 โต๊ะทำเงินเฉลี่ยชั่วโมงละเท่าไหร่</div></div>' +
+    '<div class="kpi"><div class="l">ความเร็วทำเงินขณะลูกค้านั่ง</div><div class="v">' + (bahtPerTableMin ? num1(bahtPerTableMin) + ' ฿/นาที' : '–') + '</div><div class="d">' +
+      (avgDwell && avgPrep ? ('รอครัว ~' + Math.round(avgPrep) + ' น. · ทาน+เช็กบิล ~' + Math.round(eatAndPayMins) + ' น.') : 'เทียบยอดบิลต่อเวลานั่ง') + '</div></div>' +
+    '</div>');
+
+  if (dineBills.length > 0) {
+    const avgArr = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) + ' นาที (' + a.length + ' บิล)' : '–';
+    h.push('<div class="note" style="margin-bottom:14px"><b>วิเคราะห์จังหวะเวลานั่งตามมื้อ:</b> มื้อเที่ยง (ก่อน 14:00): <b>' + avgArr(lunchDwell) + '</b> · ช่วงบ่าย (14:00–17:00): <b>' + avgArr(aftDwell) + '</b> · มื้อเย็น (หลัง 17:00): <b>' + avgArr(dinDwell) + '</b>' +
+      (avgDwell > 55 && avgPrep <= 15 ? '<br>💡 <b>วินิจฉัยคอขวด:</b> ครัวออกอาหารไวแล้ว แต่ลูกค้าใช้เวลานั่ง/รอเช็กบิลนาน — ช่วงโต๊ะเต็มให้พนักงานเดินเก็บจานเปล่าไวขึ้นและรับเช็กบิลทันทีที่ลูกค้าเรียกผ่าน QR จะเพิ่มรอบหมุนโต๊ะได้อีก 15–20%' : '') +
+      (avgPrep > 18 ? '<br>💡 <b>วินิจฉัยคอขวด:</b> เวลารออาหารจากครัวกินสัดส่วนสูง (' + Math.round(avgPrep) + ' นาที) — การ Prep วัตถุดิบเมนูขายดีล่วงหน้าก่อนเที่ยงและก่อน 5 โมงเย็นจะช่วยให้โต๊ะหมุนเร็วขึ้นทันที' : '') +
+      '</div>');
+
+    const tblRows = Object.values(tblMap).sort((a, b) => b.rev - a.rev);
+    h.push('<div class="sec-sub">จัดอันดับประสิทธิภาพการทำเงินรายโต๊ะ (Top &amp; โต๊ะที่ควรปรับปรุง)</div>' +
+      tbl(['โต๊ะ', 'จำนวนรอบบิล', 'รอบ/วัน', 'ยอดขายรวม', 'ยอดเฉลี่ย/บิล', 'เวลานั่งเฉลี่ย', 'บาท/นาทีที่นั่ง', 'สถานะโต๊ะ'],
+        tblRows.map((t, idx) => {
+          const m = t.mins.length ? t.mins.reduce((a, b) => a + b, 0) / t.mins.length : 0;
+          const bpm = (m > 0 && t.bills > 0) ? ((t.rev / t.bills) / m) : 0;
+          let tag = '<span class="pill-badge pb-info">ปกติ</span>';
+          if (idx < Math.max(2, Math.ceil(tblRows.length * 0.25))) tag = '<span class="pill-badge pb-good">🏆 โต๊ะทำเลทอง</span>';
+          else if (idx >= tblRows.length - Math.max(2, Math.floor(tblRows.length * 0.25)) && tblRows.length >= 5) tag = '<span class="pill-badge pb-warn">👀 มุมเงียบ (เช็กพัดลม/แสง/ป้าย)</span>';
+          return [esc(t.table), t.bills.toLocaleString('th-TH'), num1(t.bills / activeDays), baht(t.rev) + ' ฿',
+            baht(t.rev / t.bills) + ' ฿', m ? Math.round(m) + ' นาที' : '–', bpm ? num1(bpm) + ' ฿' : '–', tag];
+        }), { num: [1, 2, 3, 4, 5, 6] }));
+  } else {
+    h.push('<div class="empty">ช่วงที่เลือกยังไม่มีบิลทานที่ร้านจากเครื่องเก็บเงิน</div>');
+  }
+  h.push('</div>');
+
+  /* ── หมวด 2: เรดาร์จับจุดเงินรั่วไหล & ประสิทธิภาพค่าแรงรายวัน ── */
+  h.push('<div class="card"><h2>🚨 2. เรดาร์จับจุดเงินรั่วไหล &amp; ประสิทธิภาพค่าแรงรายวัน (Leakage Audit &amp; Labor Control)</h2>' +
+    '<p class="hint">เทียบ “จานอาหารที่ครัวทำเสิร์ฟ” กับ “จานอาหารที่แคชเชียร์คิดเงินจริง” รายวัน (ไม่นับน้ำ/เบียร์/ข้าวเปล่า/ขนม และไม่นับเดลิเวอรี) เพื่อหาทั้งยอดของทอดหยิบเอง และเตือนทันทีถ้ามีวันไหนคิดเงินขาด!</p>');
+
+  const auditDays = {};
+  RAW.forEach(r => {
+    if (DELIVERY.indexOf(channelOf(r.table)) >= 0) return; // เดลิเวอรีไม่เข้าเครื่องแคชเชียร์หน้าร้าน
+    if (exNonFoodItem(r.item)) return;
+    const d = isoLocal(r.ts);
+    const o = auditDays[d] = auditDays[d] || { kFood: 0, cFood: 0, cAll: 0, rev: 0, disc: 0, bills: 0 };
+    o.kFood += r.qty;
+  });
+  (POSD.bills || []).forEach(b => {
+    if (DELIVERY.indexOf(channelOf(b.splitFromTable || b.table)) >= 0) return;
+    const d = String(b.date || (b.closedAt ? isoLocal(b.closedAt) : ''));
+    if (!d) return;
+    const o = auditDays[d] = auditDays[d] || { kFood: 0, cFood: 0, cAll: 0, rev: 0, disc: 0, bills: 0 };
+    if (!b.splitFromTable) o.bills++;
+    o.rev += Number(b.total) || 0;
+    o.disc += Number(b.discount) || 0;
+    o.cAll += Number(b.qty) || 0;
+    if (b.items && b.items.length) {
+      b.items.forEach(it => {
+        if (!it) return;
+        const q = Number(it.qty) || 0;
+        if (q > 0 && !exNonFoodItem(it.name)) o.cFood += q;
+      });
+    } else {
+      o.cFood += Number(b.qty) || 0;
+    }
+  });
+
+  const auditKeys = Object.keys(auditDays).sort().reverse();
+  if (auditKeys.length && (POSD.bills || []).length) {
+    h.push('<div class="sec-sub">ตารางกระทบยอดจานอาหาร ครัว vs แคชเชียร์ รายวัน</div>' +
+      tbl(['วันที่', 'บิลแคชเชียร์', 'จานอาหารจากครัว', 'จานอาหารในบิลแคชเชียร์', 'ส่วนต่าง (แคชเชียร์ − ครัว)', 'ส่วนลดที่ให้', 'ผลการตรวจสอบ'],
+        auditKeys.slice(0, 31).map(d => {
+          const o = auditDays[d];
+          const diff = o.cFood - o.kFood;
+          let st = '<span class="pill-badge pb-good">✅ ปกติ (+ของทอด/หน้าร้าน ' + diff + ' จาน)</span>';
+          if (diff === 0) st = '<span class="pill-badge pb-info">✅ ตรงเป๊ะทุกจาน</span>';
+          else if (diff < 0) st = '<span class="pill-badge pb-crit">🚨 จานครัวเกินบิล ' + Math.abs(diff) + ' จาน (เช็กจานตกหล่น!)</span>';
+          return [d, o.bills.toLocaleString('th-TH'), o.kFood.toLocaleString('th-TH'), o.cFood.toLocaleString('th-TH'),
+            (diff >= 0 ? '+' : '−') + Math.abs(diff).toLocaleString('th-TH') + ' จาน',
+            o.disc > 0 ? baht(o.disc) + ' ฿' : '–', st];
+        }), { num: [1, 2, 3, 4, 5] }));
+  } else {
+    h.push('<div class="note">เมื่อมีทั้งข้อมูลออเดอร์ครัวและบิลแคชเชียร์ในช่วงเดียวกัน ตารางนี้จะเทียบหาจานตกหล่นและนับยอดของทอดหยิบเองให้อัตโนมัติครับ</div>');
+  }
+
+  // ประสิทธิภาพค่าแรงรายวันในสัปดาห์ (จากระบบบัญชี FIN.daily)
+  const finDays = Object.keys(FIN.daily || {});
+  if (finDays.length > 0) {
+    const dowLab = {};
+    const bLabor = bench('labor');
+    finDays.forEach(d => {
+      const r = FIN.daily[d] || {};
+      const net = Number(r.netSales) || 0, lab = Number(r.labor) || 0;
+      if (net <= 0 && lab <= 0) return;
+      const dw = new Date(d + 'T12:00:00').getDay();
+      const o = dowLab[dw] = dowLab[dw] || { n: 0, net: 0, lab: 0, preps: [] };
+      o.n++; o.net += net; o.lab += lab;
+    });
+    RAW.forEach(r => {
+      if (r.prep != null && dowLab[r.ts.getDay()]) dowLab[r.ts.getDay()].preps.push(r.prep);
+    });
+    const labRows = Object.keys(dowLab).map(Number).sort((a, b) => a - b).map(dw => {
+      const o = dowLab[dw];
+      const avgNet = o.net / o.n, avgLab = o.lab / o.n;
+      const lPct = avgNet > 0 ? (avgLab / avgNet * 100) : 0;
+      const salesPerBaht = avgLab > 0 ? (avgNet / avgLab) : 0;
+      const p90 = o.preps.length >= 5 ? quantile(o.preps, 0.9) : null;
+      let diag = '<span class="pill-badge pb-good">✅ กำลังคนสมดุล</span>';
+      if (lPct > bLabor.hi) diag = '<span class="pill-badge pb-warn">⚠️ ค่าแรง ' + num1(lPct) + '% สูงเกินเกณฑ์ (ลดกะ/ทำโปรเพิ่มยอด)</span>';
+      else if (p90 != null && p90 > 20) diag = '<span class="pill-badge pb-crit">🔥 ครัวตึงมือ P90 ' + num1(p90) + ' น. (ควรเสริมคน/Prep ล่วงหน้า)</span>';
+      return ['วัน' + DOW_TH[dw], baht(avgNet) + ' ฿', baht(avgLab) + ' ฿', pct(lPct),
+        salesPerBaht ? num1(salesPerBaht) + ' ฿' : '–', p90 != null ? num1(p90) + ' นาที' : '–', diag];
+    });
+    if (labRows.length) {
+      h.push('<div class="sec-sub">ประสิทธิภาพค่าแรงเทียบภาระงานครัว แยกตามวันในสัปดาห์ (เกณฑ์ค่าแรง ' + benchLabel('labor') + ')</div>' +
+        tbl(['วันในสัปดาห์', 'ยอดขายเฉลี่ย/วัน', 'ค่าแรงเฉลี่ย/วัน', 'ค่าแรง %', 'ยอดขายต่อค่าแรง 1 ฿', 'เวลารอครัว P90', 'ข้อวินิจฉัยผู้บริหาร'],
+          labRows, { num: [1, 2, 3, 4, 5] }));
+    }
+  }
+  h.push('</div>');
+
+  /* ── หมวด 3: พยากรณ์ยอดขาย & แผนเตรียมของสดล่วงหน้า 7 วัน ── */
+  h.push('<div class="card"><h2>🗓️ 3. พยากรณ์ยอดขาย &amp; แผนเตรียมวัตถุดิบล่วงหน้า 7 วัน (7-Day Smart Forecast &amp; Prep Guide)</h2>');
+  const histMap = (GD && GD.loaded && Object.keys(GD.days || {}).length >= 5) ? GD.days : null;
+  const fallbackSeries = salesSeries();
+  const dayRecs = [];
+  if (histMap) {
+    Object.keys(histMap).sort().forEach(d => {
+      const o = histMap[d];
+      if (o && o.rev > 0) dayRecs.push({ date: d, dow: gParse(d).getDay(), rev: o.rev, bills: o.bills || 0, guests: o.guests || 0 });
+    });
+  } else {
+    fallbackSeries.forEach(o => {
+      if (o && o.rev > 0) dayRecs.push({ date: o.date, dow: gParse(o.date).getDay(), rev: o.rev, bills: o.bills || 0, guests: 0 });
+    });
+  }
+
+  if (dayRecs.length < 3) {
+    h.push('<p class="hint">กำลังสะสมฐานข้อมูลรายวัน — เมื่อมีประวัติยอดขายตั้งแต่ 3 วันขึ้นไป ระบบจะพยากรณ์ยอดขาย 7 วันข้างหน้าและปริมาณเตรียมของสดให้อัตโนมัติครับ</p></div>');
+  } else {
+    const overallAvg = dayRecs.reduce((s, x) => s + x.rev, 0) / dayRecs.length;
+    const overallBills = dayRecs.reduce((s, x) => s + x.bills, 0) / dayRecs.length;
+    const overallGuests = dayRecs.reduce((s, x) => s + x.guests, 0) / dayRecs.length;
+
+    // คำนวณ Trend ล่าสุด (ครึ่งหลัง เทียบ ครึ่งแรก, จำกัดกรอบ 0.85..1.20 ไม่ให้เหวี่ยงเกินจริง)
+    let trendMult = 1.0;
+    if (dayRecs.length >= 10) {
+      const recent7 = dayRecs.slice(-7), prev7 = dayRecs.slice(-14, -7);
+      if (prev7.length >= 4) {
+        const a1 = prev7.reduce((s, x) => s + x.rev, 0) / prev7.length;
+        const a2 = recent7.reduce((s, x) => s + x.rev, 0) / recent7.length;
+        if (a1 > 0) trendMult = Math.max(0.85, Math.min(1.20, 0.5 + 0.5 * (a2 / a1)));
+      }
+    }
+
+    const byDow = {};
+    dayRecs.forEach(x => {
+      const o = byDow[x.dow] = byDow[x.dow] || { revs: [], bills: [], guests: [] };
+      o.revs.push(x.rev); o.bills.push(x.bills); o.guests.push(x.guests);
+    });
+
+    const fcRows = [];
+    let sum7Rev = 0, sum7Bills = 0;
+    const now = new Date(); now.setHours(12, 0, 0, 0);
+    let tomorrowDow = gAdd(now, 1).getDay();
+    let tomorrowWeight = 1.0;
+
+    for (let k = 1; k <= 7; k++) {
+      const dt = gAdd(now, k);
+      const iso = isoLocal(dt);
+      const dw = dt.getDay();
+      const open = gOpen(dw);
+      const labelDate = (k === 1 ? '<b>พรุ่งนี้</b> · ' : '') + gShort(dt) + ' (วัน' + DOW_TH[dw] + ')';
+      if (!open) {
+        fcRows.push([labelDate, '–', '–', '–', '–', '<span class="pill-badge pb-info">🚪 วันหยุดประจำร้าน</span>']);
+        continue;
+      }
+      const grp = byDow[dw];
+      const baseRev = (grp && grp.revs.length) ? (grp.revs.reduce((a, b) => a + b, 0) / grp.revs.length) : overallAvg;
+      const baseBills = (grp && grp.bills.length) ? (grp.bills.reduce((a, b) => a + b, 0) / grp.bills.length) : overallBills;
+      const baseGuests = (grp && grp.guests.length) ? (grp.guests.reduce((a, b) => a + b, 0) / grp.guests.length) : overallGuests;
+
+      const estRev = baseRev * trendMult;
+      const estBills = Math.round(baseBills * trendMult);
+      const estGuests = Math.round(baseGuests * trendMult);
+      if (k === 1) tomorrowWeight = overallAvg > 0 ? (estRev / overallAvg) : 1.0;
+
+      sum7Rev += estRev; sum7Bills += estBills;
+      const lo = estRev * 0.85, hi = estRev * 1.15;
+      let mood = '<span class="pill-badge pb-info">🌤️ วันปกติ</span>';
+      if (estRev >= overallAvg * 1.18) mood = '<span class="pill-badge pb-crit">🔥 วันพีค — เตรียมของ/คนให้เต็ม</span>';
+      else if (estRev <= overallAvg * 0.82) mood = '<span class="pill-badge pb-good">🍃 วันเบา — เน้นคุมของสด/จัดโปร</span>';
+
+      fcRows.push([labelDate, '<b>' + baht(estRev) + ' ฿</b>', baht(lo) + ' – ' + baht(hi) + ' ฿',
+        estBills > 0 ? '~' + estBills + ' บิล' : '–', estGuests > 0 ? '~' + estGuests + ' คน' : '–', mood]);
+    }
+
+    h.push('<p class="hint">คำนวณจากสถิติรายวันย้อนหลัง ' + dayRecs.length + ' วันจริงของร้าน ปรับถ่วงน้ำหนักแนวโน้มล่าสุด (' + (trendMult >= 1 ? '+' : '') + num1((trendMult - 1) * 100) + '%) · ยอดรวมคาดการณ์ 7 วันข้างหน้า: <b>~' + baht(sum7Rev) + ' ฿</b> (' + (sum7Bills ? '~' + sum7Bills + ' บิล' : '') + ')</p>');
+    h.push(tbl(['วันที่', 'ยอดขายคาดการณ์', 'กรอบคาดการณ์ (±15%)', 'บิลคาดการณ์', 'ลูกค้าคาดการณ์', 'แผนเตรียมร้าน'],
+      fcRows, { num: [1, 2, 3, 4] }));
+
+    // ตารางกะปริมาณเตรียมของสดพรุ่งนี้ (Top 12 เมนูอาหาร)
+    if (RAW.length > 0 && gOpen(tomorrowDow)) {
+      const rawDaySet = new Set(), tomDaySet = new Set();
+      const itemAll = {}, itemTom = {};
+      RAW.forEach(r => {
+        if (exNonFoodItem(r.item)) return;
+        const ds = isoLocal(r.ts);
+        rawDaySet.add(ds);
+        itemAll[r.item] = (itemAll[r.item] || 0) + r.qty;
+        if (r.ts.getDay() === tomorrowDow) {
+          tomDaySet.add(ds);
+          itemTom[r.item] = (itemTom[r.item] || 0) + r.qty;
+        }
+      });
+      const nAllDays = Math.max(1, rawDaySet.size);
+      const useTomExact = tomDaySet.size >= 2;
+      const prepList = Object.keys(itemAll).map(nm => {
+        const avgQty = useTomExact
+          ? ((itemTom[nm] || 0) / tomDaySet.size)
+          : ((itemAll[nm] / nAllDays) * tomorrowWeight);
+        return { name: nm, avg: avgQty, safePrep: Math.max(1, Math.ceil(avgQty * 1.15)), chef: CHEF_NAME[chefOf(nm)] || chefOf(nm) || '–' };
+      }).filter(x => x.avg >= 0.8).sort((a, b) => b.avg - a.avg).slice(0, 12);
+
+      if (prepList.length) {
+        h.push('<div class="sec-sub">🍲 แผนกะปริมาณเตรียมวัตถุดิบสำหรับ “พรุ่งนี้ (วัน' + DOW_TH[tomorrowDow] + ')” — 12 เมนูหลัก</div>' +
+          '<p class="hint" style="margin-bottom:10px">ช่อง “แนะนำให้เตรียม (+15%)” คือปริมาณที่เผื่อกันของหมดช่วงพีคไว้ให้แล้ว แยกตามเตาแม่ครัวเพื่อส่งต่อให้ฝ่ายจ่ายตลาดได้เลย</p>' +
+          tbl(['เมนูหลัก', 'เตา/แม่ครัว', 'ยอดขายคาดการณ์พรุ่งนี้', 'แนะนำเตรียมวัตถุดิบ (+15%)'],
+            prepList.map(p => [esc(p.name), esc(p.chef), '~' + num1(p.avg) + ' จาน', '<b>' + p.safePrep + ' จาน</b>']),
+            { num: [2, 3] }));
+      }
+    }
+    h.push('</div>');
+  }
+
+  box.innerHTML = h.join('');
+}
+
+function pushExecExtraInsights(F) {
+  const qv = exAnalyzeQrAndVisual();
+  if (qv.qrBills.length >= 5 && qv.staffBills.length >= 5 && qv.staffAov > 0) {
+    const diffPct = (qv.qrAov - qv.staffAov) / qv.staffAov * 100;
+    if (diffPct >= 8) {
+      F.push({
+        sev: 'good',
+        title: 'โต๊ะที่สั่งผ่าน QR มียอดต่อบิลสูงกว่าพนักงานจด +' + num1(diffPct) + '%',
+        ev: 'บิลที่ลูกค้าสแกน QR สั่งเองเฉลี่ย <b>' + baht(qv.qrAov) + ' ฿/บิล</b> (' + num1(qv.qrIpb) + ' จาน) เทียบกับพนักงานจด ' + baht(qv.staffAov) + ' ฿/บิล · ปัจจุบันลูกค้าใช้ QR แล้ว ' + pct(qv.qrBills.length / (qv.qrBills.length + qv.staffBills.length) * 100) + ' ของโต๊ะทานที่ร้าน',
+        act: 'กระตุ้นให้พนักงานเปิดโต๊ะแจก QR ทุกโต๊ะทันทีที่ลูกค้านั่ง จะช่วยเพิ่มยอดต่อบิลโดยไม่ต้องเสียค่าโฆษณาเพิ่มเลย (ดูรายละเอียดที่แท็บ 🚀 การตลาด & กลยุทธ์)'
+      });
+    }
+  }
+  const soldNoPhoto = qv.needPhoto.filter(x => x.qty >= 3);
+  if (soldNoPhoto.length >= 2) {
+    F.push({
+      sev: 'warn',
+      title: 'มีเมนูขายดี ' + soldNoPhoto.length + ' รายการที่ยังไม่มีรูปบนหน้าจอลูกค้า',
+      ev: 'ลูกค้าวัย 40+ ตัดสินใจสั่งจากรูปภาพเป็นหลัก เมนูที่ขายดีแต่ยังไม่มีรูป เช่น: ' + soldNoPhoto.slice(0, 4).map(x => '<b>' + esc(x.name) + '</b> (' + x.qty + ' จาน)').join(' · '),
+      act: 'ถ่ายรูปเมนูเหล่านี้ใส่ในหน้าหลังบ้านลูกค้า (customer/admin.html) เพื่อดันยอดสั่งผ่าน QR ให้สูงขึ้นทันที'
+    });
+  }
+  // เช็กจานครัวเกินบิลแคชเชียร์
+  if ((POSD.bills || []).length > 0 && RAW.length > 0) {
+    const kByD = {}, cByD = {};
+    RAW.forEach(r => {
+      if (DELIVERY.indexOf(channelOf(r.table)) >= 0 || exNonFoodItem(r.item)) return;
+      const d = isoLocal(r.ts); kByD[d] = (kByD[d] || 0) + r.qty;
+    });
+    (POSD.bills || []).forEach(b => {
+      if (DELIVERY.indexOf(channelOf(b.splitFromTable || b.table)) >= 0) return;
+      const d = String(b.date || (b.closedAt ? isoLocal(b.closedAt) : '')); if (!d) return;
+      if (b.items && b.items.length) {
+        b.items.forEach(it => { if (it && Number(it.qty) > 0 && !exNonFoodItem(it.name)) cByD[d] = (cByD[d] || 0) + Number(it.qty); });
+      } else cByD[d] = (cByD[d] || 0) + (Number(b.qty) || 0);
+    });
+    const leakDays = Object.keys(kByD).filter(d => cByD[d] != null && cByD[d] < kByD[d]);
+    if (leakDays.length > 0) {
+      const totMiss = leakDays.reduce((s, d) => s + (kByD[d] - cByD[d]), 0);
+      F.push({
+        sev: 'crit',
+        title: 'พบ ' + leakDays.length + ' วันที่จานอาหารจากครัวมากกว่าจานที่คิดเงินในแคชเชียร์ (รวม ' + totMiss + ' จาน)',
+        ev: 'วันที่พบส่วนต่าง: ' + leakDays.slice(0, 5).map(d => '<b>' + d + '</b> (ขาด ' + (kByD[d] - cByD[d]) + ' จาน)').join(' · '),
+        act: 'เปิดแท็บ “🏢 บริหาร & พยากรณ์” ตารางเรดาร์จับจุดเงินรั่วไหล เพื่อตรวจเช็กว่ามีการลืมกดนับจานเข้าบิลแคชเชียร์หรือไม่'
+      });
+    }
+  }
+}
 
 /* ---------- ผูกปุ่ม + เริ่มโหลด ---------- */
 (function goalBind() {
