@@ -1024,9 +1024,46 @@ const CHEF_NAME = { kik: 'กิ๊ก', jeab: 'เจี๊ยบ', nan: 'พ�
 const FIN_PATH = 'restaurant_pos_v1/';
 const FIN_DEF_BENCH = {
   labor: { lo: 15, hi: 25 }, foodCost: { lo: 28, hi: 38 }, rent: { lo: 0, hi: 10 },
-  periodic: { lo: 0, hi: 10 }, prime: { lo: 0, hi: 65 }, expenses: { lo: 0, hi: 85 }, profit: { lo: 10, hi: 100 }
+  marketing: { lo: 0, hi: 5 }, periodic: { lo: 0, hi: 10 }, prime: { lo: 0, hi: 65 },
+  expenses: { lo: 0, hi: 85 }, profit: { lo: 10, hi: 100 }
 };
-let FIN = { daily: {}, periodic: [], bench: null, loaded: false, error: '' };
+const FIN_BUILTIN_GROUPS = {
+  'ค่าน้ำ': 'utility', 'ค่าไฟ': 'utility', 'ค่าแก๊ส-ถ่าน': 'utility', 'ค่าอินเทอร์เน็ต': 'utility',
+  'วัตถุดิบ (ซื้อสต็อก)': 'food', 'เครื่องดื่ม/เบียร์ (ขาย)': 'food',
+  'การตลาด/ยิงแอด': 'marketing', 'วัสดุสิ้นเปลือง': 'supplies', 'ค่าใช้จ่ายอื่นๆ': 'other'
+};
+function finCgFromDb(raw) {
+  const out = {};
+  const arr = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+  arr.forEach(x => { if (x && typeof x.n === 'string' && x.g) out[x.n] = x.g; });
+  return out;
+}
+function finPeGroup(o, catGroups) {
+  if (o && o.group) return o.group;
+  const cat = String((o && o.category) || '').trim();
+  return (catGroups && catGroups[cat]) || FIN_BUILTIN_GROUPS[cat] || 'other';
+}
+function finSpreadMonths(o) { const n = parseInt(o && o.spreadMonths, 10); return (n > 1 && n <= 36) ? n : 1; }
+function finDaysBetween(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+function finSpanEnd(o) {
+  const n = finSpreadMonths(o);
+  if (n === 1) return o.date;
+  const [y, m, d] = o.date.split('-').map(Number);
+  const lastDay = new Date(y, m - 1 + n + 1, 0).getDate();
+  const end = new Date(y, m - 1 + n, Math.min(d, lastDay));
+  end.setDate(end.getDate() - 1);
+  return isoLocal(end);
+}
+function finPeAllocate(o, from, to) {
+  if (!o || typeof o.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(o.date)) return 0;
+  const amt = Number(o.amount) || 0;
+  if (finSpreadMonths(o) === 1) return (o.date >= from && o.date <= to) ? amt : 0;
+  const s = o.date, en = finSpanEnd(o);
+  const a = s > from ? s : from, b = en < to ? en : to;
+  if (a > b) return 0;
+  return amt * (finDaysBetween(a, b) + 1) / (finDaysBetween(s, en) + 1);
+}
+let FIN = { daily: {}, periodic: [], bench: null, catGroups: {}, loaded: false, error: '' };
 
 function bench(k) {
   const d = FIN_DEF_BENCH[k] || { lo: 0, hi: 100 };
@@ -1069,24 +1106,28 @@ function fpct(part, whole) { return (whole > 0) ? (part / whole * 100) : null; }
 function fpctTxt(part, whole) { const p = fpct(part, whole); return p == null ? '–' : num1(p) + '%'; }
 
 async function loadFinance() {
-  FIN = { daily: {}, periodic: [], bench: null, loaded: false, error: '' };
+  FIN = { daily: {}, periodic: [], bench: null, catGroups: {}, loaded: false, error: '' };
   if (!db || DEMO) return;
   try {
     const dFrom = isoLocal(RANGE.from), dTo = isoLocal(RANGE.to);
-    const [dSnap, pSnap, bSnap] = await Promise.all([
+    const [dSnap, pSnap, bSnap, cgSnap] = await Promise.all([
       db.ref(FIN_PATH + 'daily').orderByKey().startAt(dFrom).endAt(dTo).once('value'),
       db.ref(FIN_PATH + 'periodic_expenses').once('value'),
-      db.ref(FIN_PATH + 'benchmarks').once('value')
+      db.ref(FIN_PATH + 'benchmarks').once('value'),
+      db.ref(FIN_PATH + 'presets/categoryGroups').once('value')
     ]);
     FIN.daily = dSnap.val() || {};
+    FIN.catGroups = finCgFromDb(cgSnap.val());
     const pe = pSnap.val() || {};
     Object.keys(pe).forEach(k => {
       const o = pe[k]; if (!o) return;
-      const d = String(o.date || '');
-      if (d >= dFrom && d <= dTo) {
+      const alloc = finPeAllocate(o, dFrom, dTo);
+      if (alloc > 0) {
         FIN.periodic.push({
-          category: String(o.category || 'อื่นๆ'), date: d,
-          amount: Number(o.amount) || 0, note: String(o.note || '')
+          category: String(o.category || 'อื่นๆ'), date: String(o.date || ''),
+          amount: alloc, rawAmount: Number(o.amount) || 0,
+          spreadMonths: finSpreadMonths(o), group: finPeGroup(o, FIN.catGroups),
+          note: String(o.note || '')
         });
       }
     });
@@ -1102,7 +1143,7 @@ function finTotals() {
   const t = {
     days: [], activeDays: 0, sales: 0, net: 0, changeFloat: 0,
     rent: 0, labor: 0, market: 0, purch: 0, dailyExp: 0,
-    periodicExp: 0, periodicByCat: {}, cash: 0, transfer: 0, half: 0
+    periodicFood: 0, marketing: 0, periodicExp: 0, periodicByCat: {}, cash: 0, transfer: 0, half: 0
   };
   Object.keys(FIN.daily).sort().forEach(d => {
     const r = FIN.daily[d] || {};
@@ -1121,12 +1162,14 @@ function finTotals() {
     t.cash += row.cash; t.transfer += row.transfer; t.half += row.half;
   });
   FIN.periodic.forEach(p => {
+    if (p.group === 'food') { t.periodicFood += p.amount; return; }
+    if (p.group === 'marketing') { t.marketing += p.amount; return; }
     t.periodicExp += p.amount;
     t.periodicByCat[p.category] = (t.periodicByCat[p.category] || 0) + p.amount;
   });
-  t.foodCost = t.market + t.purch;
+  t.foodCost = t.market + t.purch + t.periodicFood;
   t.prime = t.foodCost + t.labor;
-  t.expenses = t.dailyExp + t.periodicExp;
+  t.expenses = t.dailyExp + t.periodicExp + t.periodicFood + t.marketing;
   t.profit = t.net - t.expenses;
   return t;
 }
@@ -1147,7 +1190,7 @@ function renderFinance() {
 
   h.push('<div class="fin-t">' +
     finTile('ยอดขายสุทธิ', baht(n), t.activeDays + ' วันที่เปิดร้าน', '') +
-    finTile('รายจ่ายรวม', baht(t.expenses), 'รายวัน ' + baht(t.dailyExp) + ' + ประจำ ' + baht(t.periodicExp), 'fin-neg') +
+    finTile('รายจ่ายรวม', baht(t.expenses), 'รายวัน ' + baht(t.dailyExp) + ' + ประจำ/สต็อก ' + baht(t.periodicExp + t.periodicFood + t.marketing), 'fin-neg') +
     finTile('กำไรสุทธิ', baht(t.profit), fpctTxt(t.profit, n) + ' ของยอดขาย', t.profit >= 0 ? 'fin-pos' : 'fin-neg') +
     finTile('กำไรเฉลี่ย/วันเปิดร้าน', baht(t.activeDays ? t.profit / t.activeDays : 0), 'ยอดขายเฉลี่ย ' + baht(t.activeDays ? n / t.activeDays : 0), '') +
     '</div>');
@@ -1155,8 +1198,9 @@ function renderFinance() {
   // โครงสร้างต้นทุน
   const rows = [
     ['labor', 'ค่าแรงลูกน้อง', t.labor],
-    ['foodCost', 'ต้นทุนวัตถุดิบ (ตลาด+ร้านค้า)', t.foodCost],
+    ['foodCost', 'ต้นทุนวัตถุดิบ (ตลาด+ร้านค้า' + (t.periodicFood > 0 ? '+สต็อก' : '') + ')', t.foodCost],
     ['rent', 'ค่าเช่า/ที่พัก', t.rent],
+    ['marketing', 'ค่าการตลาด/ยิงแอด', t.marketing],
     ['periodic', 'ค่าใช้จ่ายประจำ', t.periodicExp],
     ['prime', 'Prime Cost (วัตถุดิบ+ค่าแรง)', t.prime],
     ['expenses', 'รายจ่ายรวมทั้งหมด', t.expenses],
@@ -1174,7 +1218,7 @@ function renderFinance() {
   h.push(tb);
 
   // จุดคุ้มทุน
-  const fixed = t.rent + t.periodicExp;
+  const fixed = t.rent + t.periodicExp + t.marketing;
   const varCost = t.foodCost + t.labor;
   const cm = n > 0 ? (1 - varCost / n) : 0;
   let be = '<h3>จุดคุ้มทุน (Break-even)</h3>';
@@ -1183,7 +1227,7 @@ function renderFinance() {
     const beDay = t.activeDays ? beTotal / t.activeDays : 0;
     const below = t.days.filter(d => d.net > 0 && d.net < beDay).length;
     be += '<div class="fin-t">' +
-      finTile('ต้นทุนคงที่', baht(fixed), 'ค่าเช่า + จ่ายประจำ', '') +
+      finTile('ต้นทุนคงที่', baht(fixed), 'ค่าเช่า + จ่ายประจำ + การตลาด', '') +
       finTile('อัตรากำไรส่วนเกิน', num1(cm * 100) + '%', 'ขาย 100 บาท เหลือ ' + num1(cm * 100) + ' บาทไปจ่ายต้นทุนคงที่', '') +
       finTile('ต้องขายให้ได้/วัน', baht(beDay), 'ถึงจะไม่ขาดทุน', '') +
       finTile('วันที่ขายต่ำกว่าจุดคุ้มทุน', below + ' วัน', 'จาก ' + t.activeDays + ' วันที่เปิดร้าน', below > 0 ? 'fin-neg' : 'fin-pos') +
@@ -2661,8 +2705,8 @@ async function buildFullExport() {
   let mkRows = [];
   if (live) {
     try {
-      if (!MK_LOADED) await loadMarket();
       const f = isoLocal(RANGE.from), t = isoLocal(RANGE.to);
+      if (!MK_LOADED || (MK_LOADED_FROM !== '__ALL__' && f < MK_LOADED_FROM)) await loadMarket();
       mkRows = (MK_ROWS || []).filter(r => (r.date || '') >= f && (r.date || '') <= t);
     } catch (e) { console.error(e); }
   }
@@ -2714,7 +2758,7 @@ async function buildFullExport() {
     ['ยอดขายเมนูจากออเดอร์ (บาท)', Math.round(mRev)], ['ต้นทุนเมนูจากออเดอร์ (บาท)', Math.round(mCost)],
     ['บัญชี: ยอดขายสุทธิ (บาท)', Math.round(fin.net)], ['บัญชี: ค่าเช่า', Math.round(fin.rent)], ['บัญชี: ค่าแรง', Math.round(fin.labor)],
     ['บัญชี: ค่าวัตถุดิบ (ตลาด+ซื้อ)', Math.round(fin.foodCost)], ['บัญชี: ค่าใช้จ่ายรายวันรวม', Math.round(fin.dailyExp)],
-    ['บัญชี: ค่าใช้จ่ายประจำงวด', Math.round(fin.periodicExp)], ['บัญชี: ค่าใช้จ่ายรวมทั้งหมด', Math.round(fin.expenses)],
+    ['บัญชี: ค่าใช้จ่ายประจำงวด', Math.round(fin.periodicExp)], ['บัญชี: ค่าการตลาด/ยิงแอด', Math.round(fin.marketing)], ['บัญชี: ค่าใช้จ่ายรวมทั้งหมด', Math.round(fin.expenses)],
     ['บัญชี: กำไรสุทธิ', Math.round(fin.profit)], ['บัญชี: รับเงินสด', Math.round(fin.cash)], ['บัญชี: รับโอน', Math.round(fin.transfer)],
     ['บัญชี: โครงการคนละครึ่ง/อื่นๆ', Math.round(fin.half)],
     ['บิลยกเลิก (ใบ)', voids.length], ['บิลยกเลิก (มูลค่า บาท)', Math.round(voids.reduce((s, v) => s + v.subtotal, 0))]
@@ -2971,7 +3015,20 @@ else setTimeout(loadAll, 0);
    อ่านจาก log.rows ก่อนเสมอ → รอบที่ถูกบีบอัดไปแล้วก็ยังดูได้ครบ */
 const MK_ROOT = 'waethua_market/';
 const MK_DOW = ['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
-let MK_ROWS = null, MK_LOADED = false, MK_BUSY = false;
+let MK_ROWS = null, MK_LOADED = false, MK_BUSY = false, MK_LOADED_FROM = '';
+
+function mkNeededFrom(){
+  const sel = document.getElementById('mkRange');
+  const days = sel ? Number(sel.value) : 90;
+  if(days >= 99999) return '';
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (days - 1));
+  let from = isoLocal(d);
+  if(typeof RANGE !== 'undefined' && RANGE && RANGE.from){
+    const rf = isoLocal(RANGE.from);
+    if(rf && rf < from) from = rf;
+  }
+  return from;
+}
 
 function mkDowOf(dateStr){
   if(!dateStr) return null;
@@ -3005,7 +3062,9 @@ async function loadMarket(){
   if(st) st.textContent = 'กำลังโหลด...';
   try{
     if(typeof db === 'undefined' || !db) throw new Error('no-db');
-    const snap = await db.ref(MK_ROOT + 'sessions').once('value');
+    const wantFrom = mkNeededFrom();
+    const q = wantFrom ? db.ref(MK_ROOT + 'sessions').orderByChild('date').startAt(wantFrom) : db.ref(MK_ROOT + 'sessions');
+    const snap = await q.once('value');
     const all = snap.val() || {};
     const rows = [];
     let sessCount = 0;
@@ -3052,6 +3111,7 @@ async function loadMarket(){
     rows.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     MK_ROWS = rows;
     MK_LOADED = true;
+    MK_LOADED_FROM = wantFrom || '__ALL__';
     if(st) st.textContent = 'รอบที่ปิดแล้ว ' + sessCount + ' รอบ · ' + rows.length + ' แถว';
     renderMarket();
   }catch(err){
@@ -3269,9 +3329,16 @@ function mkDownloadCsv(){
 
 (function mkBindControls(){
   const r = document.getElementById('mkReload');
-  if(r) r.addEventListener('click', () => { MK_LOADED = false; loadMarket(); });
+  if(r) r.addEventListener('click', () => { MK_LOADED = false; MK_LOADED_FROM = ''; loadMarket(); });
   const sel = document.getElementById('mkRange');
-  if(sel) sel.addEventListener('change', () => { if(MK_LOADED) renderMarket(); });
+  if(sel) sel.addEventListener('change', () => {
+    const wantFrom = mkNeededFrom();
+    if(!MK_LOADED || (MK_LOADED_FROM !== '__ALL__' && (!wantFrom || wantFrom < MK_LOADED_FROM))){
+      loadMarket();
+    } else {
+      renderMarket();
+    }
+  });
   const c = document.getElementById('mkCsv');
   if(c) c.addEventListener('click', mkDownloadCsv);
 })();
@@ -3996,8 +4063,8 @@ function mrCut(S, maxDay) {
   });
   return o;
 }
-function mrAcc(daily, pe, f, end) {
-  const t = { net: 0, labor: 0, food: 0, rent: 0, dailyExp: 0, periodic: 0, cash: 0, transfer: 0, half: 0 };
+function mrAcc(daily, pe, f, end, catGroups) {
+  const t = { net: 0, labor: 0, food: 0, rent: 0, dailyExp: 0, marketing: 0, periodic: 0, cash: 0, transfer: 0, half: 0 };
   Object.keys(daily || {}).forEach(d => {
     const r = daily[d] || {};
     t.net += Number(r.netSales) || 0; t.labor += Number(r.labor) || 0;
@@ -4005,8 +4072,18 @@ function mrAcc(daily, pe, f, end) {
     t.rent += Number(r.rent) || 0; t.dailyExp += Number(r.totalExpenses) || 0;
     t.cash += Number(r.cashTotal) || 0; t.transfer += Number(r.transfer) || 0; t.half += Number(r.halfhalfTotal) || 0;
   });
-  Object.keys(pe || {}).forEach(k => { const o = pe[k]; if (!o) return; const d = String(o.date || ''); if (d >= f && d <= end) t.periodic += Number(o.amount) || 0; });
-  t.expenses = t.dailyExp + t.periodic; t.profit = t.net - t.expenses; t.prime = t.food + t.labor;
+  let pFood = 0;
+  Object.keys(pe || {}).forEach(k => {
+    const o = pe[k]; if (!o) return;
+    const amt = finPeAllocate(o, f, end);
+    if (!amt) return;
+    const g = finPeGroup(o, catGroups);
+    if (g === 'food') pFood += amt;
+    else if (g === 'marketing') t.marketing += amt;
+    else t.periodic += amt;
+  });
+  t.food += pFood;
+  t.expenses = t.dailyExp + t.periodic + pFood + t.marketing; t.profit = t.net - t.expenses; t.prime = t.food + t.labor;
   return t;
 }
 
@@ -4020,7 +4097,7 @@ async function loadMonthly(ym) {
     const todayISO = isoLocal(new Date());
     const rng = m => { const p = m.split('-'), n = gDim(+p[0], +p[1] - 1); const end = m + '-' + pad2(n); return { f: m + '-01', t: end > todayISO ? todayISO : end, end: end, n: n }; };
     const pym = gYmShift(ym, -1), a = rng(ym), b = rng(pym);
-    let posCur, posPrev, accCur = {}, accPrev = {}, pe = {}, items = {}, itemSrc = 'order';
+    let posCur, posPrev, accCur = {}, accPrev = {}, pe = {}, catGroups = {}, items = {}, itemSrc = 'order';
     if (DEMO) {
       const dc = gDemoDays(a.f, a.t, 21), dp = gDemoDays(b.f, b.t, 33);
       posCur = { days: dc.days, bills: dc.bills, pay: {}, disc: 0, guests: 0, guestRev: 0, items: {} };
@@ -4040,11 +4117,13 @@ async function loadMonthly(ym) {
         db.ref(FIN_PATH + 'daily').orderByKey().startAt(a.f).endAt(a.end).once('value'),
         db.ref(FIN_PATH + 'daily').orderByKey().startAt(b.f).endAt(b.end).once('value'),
         db.ref(FIN_PATH + 'periodic_expenses').once('value'),
+        db.ref(FIN_PATH + 'presets/categoryGroups').once('value'),
         db.ref(BASE_PATH + 'completedOrders').orderByChild('timestamp').startAt(a.f + 'T00:00:00').endAt(a.end + 'T23:59:59.999').once('value').catch(() => null)
       ]);
       posCur = res[0]; posPrev = res[1];
       accCur = res[2].val() || {}; accPrev = res[3].val() || {}; pe = res[4].val() || {};
-      const co = res[5] ? (res[5].val() || {}) : {};
+      catGroups = finCgFromDb(res[5].val());
+      const co = res[6] ? (res[6].val() || {}) : {};
       Object.keys(co).forEach(k => {
         const o = co[k]; if (!o || !o.item) return;
         const ts = parseTs(o.timestamp); if (!ts) return;
@@ -4062,7 +4141,7 @@ async function loadMonthly(ym) {
     MR.data = {
       ym: ym, pym: pym, a: a, b: b, partial: partial, dayN: dayN,
       S: S, SP: SP, SPfull: SPfull,
-      A: mrAcc(accCur, pe, a.f, a.end), AP: mrAcc(accPrev, pe, b.f, b.end),
+      A: mrAcc(accCur, pe, a.f, a.end, catGroups), AP: mrAcc(accPrev, pe, b.f, b.end, catGroups),
       items: items, itemSrc: itemSrc, pay: posCur.pay, disc: posCur.disc
     };
     mrRender();
@@ -4155,6 +4234,7 @@ function mrRender() {
       row('ค่าแรง', A.labor, AP.labor, 'labor') +
       row('Prime Cost', A.prime, AP.prime, 'prime') +
       row('ค่าเช่า', A.rent, AP.rent, 'rent') +
+      row('ค่าการตลาด/ยิงแอด', A.marketing, AP.marketing, 'marketing') +
       row('ค่าใช้จ่ายประจำ', A.periodic, AP.periodic, 'periodic') +
       row('รายจ่ายรวม', A.expenses, AP.expenses, 'expenses') +
       row('กำไรสุทธิ', A.profit, AP.profit, 'profit', 'tot') + '</table>';
